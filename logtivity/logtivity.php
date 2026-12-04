@@ -1,11 +1,11 @@
 <?php
 
 /**
- * Plugin Name:       Logtivity
+ * Plugin Name:       PublishPress Activity
  * Plugin URI:        https://logtivity.io
- * Description:       Record activity logs and errors logs across all your WordPress sites.
- * Author:            Logtivity
- * Version:           3.3.13
+ * Description:       Record activity logs across all your WordPress sites.
+ * Author:            PublishPress
+ * Version:           3.3.14
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       logtivity
@@ -19,27 +19,27 @@
  * @copyright 2024-2026 Logtivity. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
- * This file is part of Logtivity.
+ * This file is part of PublishPress Activity.
  *
- * Logtivity is free software: you can redistribute it and/or modify
+ * PublishPress Activity is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
  * (at your option) any later version.
  *
- * Logtivity is distributed in the hope that it will be useful,
+ * PublishPress Activity is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Logtivity.  If not, see <https://www.gnu.org/licenses/>.
+ * along with PublishPress Activity.  If not, see <https://www.gnu.org/licenses/>.
  */
 
 // phpcs:disable PSR1.Files.SideEffects.FoundWithSymbols
 // phpcs:disable PSR1.Classes.ClassDeclaration.MissingNamespace
 
 if (!defined('LOGTIVITY_VERSION')) {
-    define('LOGTIVITY_VERSION', '3.3.13');
+    define('LOGTIVITY_VERSION', '3.3.14');
 }
 
 class Logtivity
@@ -314,11 +314,23 @@ class Logtivity
                 if ($apikey) {
                     $logtivityOptions->update(['logtivity_site_api_key' => $apikey]);
 
+                    // A failure from an earlier key must not outlive the new key, so check in at once.
+                    $logtivityOptions->updateState([
+                        'logtivity_url_hash'      => md5(home_url()),
+                        'logtivity_api_key_check' => null,
+                        'logtivity_last_error'    => null,
+                    ]);
+                    (new Logtivity_Check_For_New_Settings())->checkForNewSettings();
+
+                    // After the check-in, so a White Label Mode name from the server applies
+                    $appName = esc_html($logtivityOptions->appName());
+
                     if ($isNew) {
                         $response->message = sprintf(
-                            'This site has been created on <a href="%s" target="_blank">Logtivity</a> for team \'%s\'.'
-                            . ' Logging is now enabled.',
+                            'This site has been created on <a href="%s" target="_blank">%s</a>'
+                            . ' for team \'%s\'. Logging is now enabled.',
                             logtivity_get_app_url(),
+                            $appName,
                             $teamName
                         );
                     } else {
@@ -331,9 +343,10 @@ class Logtivity
                             );
                         }
                         $response->message = sprintf(
-                            'This site was found on <a href="%s" target="_blank">Logtivity</a>. %sfor the team \'%s\'.'
-                            . ' Logging is now enabled.',
+                            'This site was found on <a href="%s" target="_blank">%s</a>.'
+                            . ' %sfor the team \'%s\'. Logging is now enabled.',
                             logtivity_get_app_url(),
+                            $appName,
                             $creationText ?? '',
                             $teamName
                         );
@@ -366,9 +379,11 @@ class Logtivity
      *
      * @return void
      */
-    public function upgradeProcessComplete(WP_Upgrader $upgraderObject, array $options): void
+    public function upgradeProcessComplete($upgraderObject, $options): void
     {
-        $type   = $options['type'] ?? null;
+        // No type hints: another plugin firing this hook with other arguments must not cause a fatal error
+        $options = (array)$options;
+        $type    = $options['type'] ?? null;
         $action = $options['action'] ?? null;
 
         if ($type == 'plugin' && $action == 'update') {
@@ -468,10 +483,17 @@ class Logtivity
      */
     public function checkForSiteUrlChange(): void
     {
+        $options = new Logtivity_Options();
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- reads the current admin page only.
+        $page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+
+        // Without an API key nothing was logging, and the settings page prints its own copy of this notice.
         if (
             current_user_can(static::ACCESS_SETTINGS)
+            && $options->getApiKey()
+            && $page !== 'logtivity-settings'
             && logtivity_has_site_url_changed()
-            && (new Logtivity_Options())->isWhiteLabelMode() == false
+            && $options->isWhiteLabelMode() == false
             && !get_transient('dismissed-logtivity-site-url-has-changed-notice')
         ) {
             // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- logtivity_view() renders trusted plugin templates.
@@ -485,15 +507,9 @@ class Logtivity
     public function loadScripts(): void
     {
         wp_enqueue_style(
-            'logtivity_google_font_admin_css',
-            'https://fonts.googleapis.com/css?family=IBM+Plex+Sans:400,500',
-            false,
-            $this->version
-        );
-        wp_enqueue_style(
             'logtivity_admin_css',
             plugin_dir_url(__FILE__) . 'assets/admin.css',
-            ['logtivity_google_font_admin_css'],
+            [],
             $this->version
         );
         wp_enqueue_script(
@@ -509,6 +525,8 @@ class Logtivity
         ]);
         wp_localize_script('logtivity_admin_js', 'logtivityAdmin', [
             'dismissNonce' => wp_create_nonce('logtivity_dismiss_notice'),
+            'unknownError' => __('An unexpected error occurred. Please try again.', 'logtivity'),
+            'clearDebugLog' => __('Are you sure you want to clear the debug log?', 'logtivity'),
         ]);
     }
 }

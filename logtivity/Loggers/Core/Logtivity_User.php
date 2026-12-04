@@ -6,20 +6,20 @@
  * @copyright 2024-2026 Logtivity. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
- * This file is part of Logtivity.
+ * This file is part of PublishPress Activity.
  *
- * Logtivity is free software: you can redistribute it and/or modify
+ * PublishPress Activity is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
  * (at your option) any later version.
  *
- * Logtivity is distributed in the hope that it will be useful,
+ * PublishPress Activity is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Logtivity.  If not, see <https://www.gnu.org/licenses/>.
+ * along with PublishPress Activity.  If not, see <https://www.gnu.org/licenses/>.
  */
 
 class Logtivity_User extends Logtivity_Abstract_Logger
@@ -154,13 +154,14 @@ class Logtivity_User extends Logtivity_Abstract_Logger
         $meta    = $this->getMetadata('user', $userId);
 
         $activationKey  = $userdata['user_activation_key'];
-        $passwordChange = $oldUserdata['user_pass'] != $userdata['user_pass'];
+        $passwordChange = $oldUserdata['user_pass'] !== $userdata['user_pass'];
 
-        $oldUserdata = $this->sanitizeDataFields($oldUserdata);
-        $userdata    = $this->sanitizeDataFields($userdata);
-        if ($passwordChange || $oldUserdata != $userdata || $oldMeta != $meta) {
-            [$safeOldMeta, $safeMeta] = $this->redactSensitiveMetaChanges($oldMeta, $meta);
+        [$safeOldMeta, $safeMeta] = $this->redactSensitiveMetaChanges($oldMeta, $meta);
 
+        $dataChanges = logtivity_diff($this->sanitizeDataFields($oldUserdata), $this->sanitizeDataFields($userdata));
+        $metaChanges = logtivity_diff($safeOldMeta, $safeMeta);
+
+        if ($passwordChange || $dataChanges || $metaChanges) {
             Logtivity::log('User Updated')
                 ->setContext($user->userLogin())
                 ->addMeta('User ID', $user->id())
@@ -168,8 +169,8 @@ class Logtivity_User extends Logtivity_Abstract_Logger
                 ->addMeta('Role', $user->getRole())
                 ->addMetaIf($passwordChange, 'Password Changed', 'Yes')
                 ->addMetaIf($activationKey, 'Activation Pending', 'Yes')
-                ->addMetaChanges($oldUserdata, $userdata)
-                ->addMetaChanges($safeOldMeta, $safeMeta)
+                ->addChanges($dataChanges)
+                ->addChanges($metaChanges)
                 ->send();
         }
     }
@@ -299,7 +300,10 @@ class Logtivity_User extends Logtivity_Abstract_Logger
                 continue;
             }
 
-            if (($oldMeta[$key] ?? null) === ($meta[$key] ?? null)) {
+            if (
+                array_key_exists($key, $oldMeta) == array_key_exists($key, $meta)
+                && logtivity_normalize_value($oldMeta[$key] ?? null) === logtivity_normalize_value($meta[$key] ?? null)
+            ) {
                 unset($oldMeta[$key], $meta[$key]);
                 continue;
             }

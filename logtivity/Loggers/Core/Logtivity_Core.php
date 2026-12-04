@@ -6,20 +6,20 @@
  * @copyright 2024-2026 Logtivity. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
- * This file is part of Logtivity.
+ * This file is part of PublishPress Activity.
  *
- * Logtivity is free software: you can redistribute it and/or modify
+ * PublishPress Activity is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
  * (at your option) any later version.
  *
- * Logtivity is distributed in the hope that it will be useful,
+ * PublishPress Activity is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Logtivity.  If not, see <https://www.gnu.org/licenses/>.
+ * along with PublishPress Activity.  If not, see <https://www.gnu.org/licenses/>.
  */
 
 class Logtivity_Core extends Logtivity_Abstract_Logger
@@ -104,59 +104,194 @@ class Logtivity_Core extends Logtivity_Abstract_Logger
     ];
 
     /**
+     * Settings pages that come with WordPress. Saves from these are logged with
+     * the context Core:<page>, and saves from other pages with the page name.
+     *
+     * @var string[]
+     */
+    protected array $coreOptionPages = [
+        'discussion',
+        'general',
+        'media',
+        'options',
+        'privacy',
+        'reading',
+        'writing',
+    ];
+
+    /**
+     * @var bool
+     */
+    protected bool $optionLogging = false;
+
+    /**
+     * The settings page being saved through options.php, once WordPress has
+     * checked its nonce. Option changes are gathered while this is set.
+     *
+     * @var ?string
+     */
+    protected ?string $settingsPage = null;
+
+    /**
+     * @var bool[]
+     */
+    protected array $settingsSeen = [];
+
+    /**
+     * @var array
+     */
+    protected array $settingsOld = [];
+
+    /**
+     * @var array
+     */
+    protected array $settingsNew = [];
+
+    /**
+     * True while the Customizer publishes a changeset. Its settings are logged
+     * together by the theme logger, so options aren't logged one at a time.
+     *
+     * @var bool
+     */
+    protected bool $customizerPublishing = false;
+
+    /**
+     * Values of options about to be deleted
+     *
+     * @var array
+     */
+    protected array $deletingOptions = [];
+
+    /**
+     * Old and new version of a core update that succeeded in this request
+     *
+     * @var ?string[]
+     */
+    protected ?array $coreUpdate = null;
+
+    /**
+     * True during the REST request that previews a legacy widget's form
+     *
+     * @var bool
+     */
+    protected bool $widgetPreview = false;
+
+    /**
      * @inheritDoc
      */
     protected function registerHooks(): void
     {
+        $this->optionLogging = (bool)(new Logtivity_Options())->getOption('logtivity_enable_options_table_logging');
+
+        // Core updates
+        add_action('_core_updated_successfully', [$this, 'coreUpdatedSuccessfully'], 1, 1);
         add_action('upgrader_process_complete', [$this, 'upgradeProcessComplete'], 10, 2);
+
+        // Menus
+        add_action('wp_create_nav_menu', [$this, 'menuCreated'], 10, 2);
         add_action('wp_update_nav_menu', [$this, 'menuUpdated'], 10, 2);
-        add_action('init', [$this, 'maybeSettingsUpdated'], 10, 1);
+        add_action('delete_nav_menu', [$this, 'menuDeleted'], 10, 3);
+        add_filter('pre_set_theme_mod_nav_menu_locations', [$this, 'menuLocationsUpdated'], 10, 2);
+
+        // Settings pages and individual options
+        add_action('check_admin_referer', [$this, 'settingsSaveVerified'], 10, 2);
+        add_action('added_option', [$this, 'optionAdded'], 10, 2);
+        add_action('updated_option', [$this, 'optionUpdated'], 10, 3);
+        add_action('delete_option', [$this, 'optionDeleting'], 10, 1);
+        add_action('deleted_option', [$this, 'optionDeleted'], 10, 1);
+        add_action('shutdown', [$this, 'sendSettingsUpdated']);
+        add_action('customize_save', [$this, 'customizerPublishStarting'], 1, 0);
+        add_action('customize_save_after', [$this, 'customizerPublishFinished'], 1, 0);
+
         add_action('permalink_structure_changed', [$this, 'permalinksUpdated'], 10, 2);
 
-        if ((new Logtivity_Options())->getOption('logtivity_enable_options_table_logging')) {
-            add_action('update_option', [$this, 'optionUpdated'], 10, 3);
-        }
-
+        // Widgets
+        add_filter('rest_request_before_callbacks', [$this, 'restRequestStarting'], 10, 3);
+        add_filter('rest_request_after_callbacks', [$this, 'restRequestFinished'], 10, 3);
         add_filter('widget_update_callback', [$this, 'widgetUpdated'], 10, 4);
     }
 
+    // Core updates
+
     /**
+     * update_core() passes the new version. The global still holds the old one
+     * until the next request.
+     *
+     * @param string $newVersion
+     *
+     * @return void
+     */
+    public function coreUpdatedSuccessfully($newVersion): void
+    {
+        $this->coreUpdate = [
+            'old' => (string)($GLOBALS['wp_version'] ?? ''),
+            'new' => (string)$newVersion,
+        ];
+    }
+
+    /**
+     * Core_Upgrader fires this whether or not the update worked, and again when
+     * it rolls back a failed update, so only an update that reported success,
+     * to a different version, is logged.
+     *
      * @param WP_Upgrader $upgrader
      * @param array       $options
      *
      * @return void
      */
-    public function upgradeProcessComplete(WP_Upgrader $upgrader, array $options): void
+    public function upgradeProcessComplete($upgrader, $options): void
     {
-        $type = $options['type'] ?? null;
-        if ($type == 'core') {
-            $action = $options['action'] ?? null;
+        $options = (array)$options;
 
-            switch ($action) {
-                case 'update':
-                    Logtivity::log('WP Core Updated')->send();
-                    break;
+        if (
+            ($options['type'] ?? null) === 'core'
+            && ($options['action'] ?? null) === 'update'
+            && $this->coreUpdate
+        ) {
+            $update           = $this->coreUpdate;
+            $this->coreUpdate = null;
 
-                case 'install':
-                    Logtivity::log('WP Core Installed')->send();
-                    break;
+            if ($update['old'] !== $update['new']) {
+                Logtivity::log('WP Core Updated')
+                    ->setContext($update['new'])
+                    ->addMeta('Old Version', $update['old'])
+                    ->addMeta('New Version', $update['new'])
+                    ->send();
             }
         }
     }
 
+    // Menus
+
     /**
+     * @param int   $menuId
+     * @param array $menuData
+     *
+     * @return void
+     */
+    public function menuCreated($menuId, $menuData = null): void
+    {
+        Logtivity::log('Menu Created')
+            ->setContext($menuData['menu-name'] ?? $this->getMenuName($menuId))
+            ->addMeta('Menu ID', $menuId)
+            ->send();
+    }
+
+    /**
+     * Menu item saves fire this with no menu data, after the save of the menu
+     * itself has already been logged, so those are skipped.
+     *
      * @param int    $menuId
      * @param ?array $menuData
      *
      * @return void
      */
-    public function menuUpdated(int $menuId, ?array $menuData = null): void
+    public function menuUpdated($menuId, $menuData = null): void
     {
         $menuName = $menuData['menu-name'] ?? null;
 
         if ($menuName) {
-            Logtivity::log()
-                ->setAction('Menu Updated')
+            Logtivity::log('Menu Updated')
                 ->setContext($menuName)
                 ->addMeta('Menu ID', $menuId)
                 ->send();
@@ -164,70 +299,177 @@ class Logtivity_Core extends Logtivity_Abstract_Logger
     }
 
     /**
-     * @param array     $currentSettings
-     * @param array     $newSettings
-     * @param array     $oldSettings
-     * @param WP_Widget $widget
-     *
-     * @return array
-     */
-    public function widgetUpdated(
-        array $currentSettings,
-        array $newSettings,
-        array $oldSettings,
-        WP_Widget $widget
-    ): array {
-        Logtivity::log()
-            ->setAction('Widget Updated')
-            ->setContext($widget->name)
-            ->addMeta('New Content', $newSettings)
-            ->addMeta('Old Content', $oldSettings)
-            ->send();
-
-        return $currentSettings;
-    }
-
-    /**
-     * @TODO: When does this get called?
+     * @param int     $termId
+     * @param int     $ttId
+     * @param WP_Term $deletedTerm
      *
      * @return void
      */
-    public function maybeSettingsUpdated(): void
+    public function menuDeleted($termId, $ttId, $deletedTerm): void
     {
-        // phpcs:disable WordPress.Security.NonceVerification.Missing -- Passive logger reads core settings request after WordPress validates it.
+        Logtivity::log('Menu Deleted')
+            ->setContext($deletedTerm instanceof WP_Term ? $deletedTerm->name : null)
+            ->addMeta('Menu ID', $termId)
+            ->send();
+    }
+
+    /**
+     * @param array $locations
+     * @param array $oldLocations
+     *
+     * @return array
+     */
+    public function menuLocationsUpdated($locations, $oldLocations)
+    {
+        $changes = logtivity_diff($this->getMenuLocations($oldLocations), $this->getMenuLocations($locations));
+
+        if ($changes) {
+            Logtivity::log('Menu Locations Updated')
+                ->setContext(get_stylesheet())
+                ->addChanges($changes)
+                ->send();
+        }
+
+        return $locations;
+    }
+
+    /**
+     * Assigned menus keyed by location name
+     *
+     * @param ?array $locations Menu IDs keyed by location slug
+     *
+     * @return string[]
+     */
+    protected function getMenuLocations($locations): array
+    {
+        $registered = get_registered_nav_menus();
+
+        $menus = [];
+        foreach ((array)$locations as $location => $menuId) {
+            if ($menuId) {
+                $menus[$registered[$location] ?? $location] = $this->getMenuName($menuId);
+            }
+        }
+
+        return $menus;
+    }
+
+    /**
+     * @param int $menuId
+     *
+     * @return string
+     */
+    protected function getMenuName($menuId): string
+    {
+        $menu = wp_get_nav_menu_object($menuId);
+
+        return $menu ? $menu->name : 'ID ' . $menuId;
+    }
+
+    // Settings pages and individual options
+
+    /**
+     * options.php checks the nonce for the page being saved before it updates
+     * any options. Once that passes, option changes are gathered for one
+     * Settings Updated log, sent at shutdown.
+     *
+     * @param string    $action
+     * @param false|int $result
+     *
+     * @return void
+     */
+    public function settingsSaveVerified($action, $result): void
+    {
+        if ($result == false || ($GLOBALS['pagenow'] ?? null) !== 'options.php') {
+            return;
+        }
+
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- WordPress has just verified the nonce
         $optionPage = isset($_POST['option_page'])
             ? sanitize_text_field(wp_unslash($_POST['option_page']))
             : '';
-        $action     = isset($_POST['action'])
+        $postAction = isset($_POST['action'])
             ? sanitize_text_field(wp_unslash($_POST['action']))
             : '';
         // phpcs:enable WordPress.Security.NonceVerification.Missing
 
-        if ($optionPage && $action == 'update') {
-            Logtivity::log()
-                ->setAction('Settings Updated')
-                ->setContext('Core:' . $optionPage)
-                ->send();
+        $expected = $optionPage === 'options' ? 'update-options' : $optionPage . '-options';
+
+        if ($optionPage && $postAction === 'update' && $action === $expected) {
+            $this->settingsPage = $optionPage;
         }
     }
 
     /**
-     * @param string $option
+     * Settings page saves are always logged, with the options that changed.
+     * Their old and new values are included only when option logging is on.
      *
-     * @return bool
+     * @return void
      */
-    protected function ignoreOption(string $option): bool
+    public function sendSettingsUpdated(): void
     {
-        $ignore = in_array($option, $this->ignoredOptions) !== false;
-        if ($ignore == false) {
-            foreach ($this->ignoredWildcardOptions as $wildcard) {
-                if (strpos($option, $wildcard) !== false) {
-                    return true;
-                }
-            }
+        if ($this->settingsPage === null) {
+            return;
         }
 
-        return $ignore;
+        // One level deep gives one entry per changed option
+        $changedOptions = logtivity_diff($this->settingsOld, $this->settingsNew, 1);
+
+        if ($changedOptions) {
+            $context = in_array($this->settingsPage, $this->coreOptionPages, true)
+                ? 'Core:' . $this->settingsPage
+                : $this->settingsPage;
+
+            $log = Logtivity::log('Settings Updated')->setContext($context);
+
+            if ($this->optionLogging) {
+                $log->addChanges($this->getChanges($this->settingsOld, $this->settingsNew));
+            } else {
+                foreach ($changedOptions as $option => $change) {
+                    if (array_key_exists('old', $change) == false) {
+                        $log->addMeta((string)$option, 'Added');
+                    } elseif (array_key_exists('new', $change) == false) {
+                        $log->addMeta((string)$option, 'Deleted');
+                    } else {
+                        $log->addMeta((string)$option, 'Changed');
+                    }
+                }
+            }
+
+            $log->send();
+        }
+
+        $this->settingsPage = null;
+        $this->settingsSeen = [];
+        $this->settingsOld  = [];
+        $this->settingsNew  = [];
+    }
+
+    /**
+     * @return void
+     */
+    public function customizerPublishStarting(): void
+    {
+        $this->customizerPublishing = true;
+    }
+
+    /**
+     * @return void
+     */
+    public function customizerPublishFinished(): void
+    {
+        $this->customizerPublishing = false;
+    }
+
+    /**
+     * @param string $option
+     * @param mixed  $value
+     *
+     * @return void
+     */
+    public function optionAdded($option, $value): void
+    {
+        $this->optionChanged((string)$option, false, null, true, $value, 'Option Added');
     }
 
     /**
@@ -237,22 +479,152 @@ class Logtivity_Core extends Logtivity_Abstract_Logger
      *
      * @return void
      */
-    public function optionUpdated(string $option, $oldValue, $newValue): void
+    public function optionUpdated($option, $oldValue, $newValue): void
     {
-        if (
-            $this->getRequestMethod() != 'GET'
-            && is_admin()
-            && $oldValue !== $newValue
-            && $this->ignoreOption($option) == false
-            && (new Logtivity_Options())->getOption('logtivity_enable_options_table_logging')
-        ) {
-            Logtivity::log()
-                ->setAction('Option Updated')
-                ->setContext($option)
-                ->addMetaIf(is_scalar($oldValue), 'Old Value', $oldValue)
-                ->addMetaIf(is_scalar($newValue), 'New Value', $newValue)
-                ->send();
+        $this->optionChanged((string)$option, true, $oldValue, true, $newValue, 'Option Updated');
+    }
+
+    /**
+     * @param string $option
+     *
+     * @return void
+     */
+    public function optionDeleting($option): void
+    {
+        $option = (string)$option;
+
+        if ($this->watchingOptions() && $this->ignoreOption($option) == false) {
+            $this->deletingOptions[$option] = get_option($option);
         }
+    }
+
+    /**
+     * @param string $option
+     *
+     * @return void
+     */
+    public function optionDeleted($option): void
+    {
+        $option = (string)$option;
+
+        if (array_key_exists($option, $this->deletingOptions)) {
+            $oldValue = $this->deletingOptions[$option];
+            unset($this->deletingOptions[$option]);
+
+            $this->optionChanged($option, true, $oldValue, false, null, 'Option Deleted');
+        }
+    }
+
+    /**
+     * During a settings page save the change is added to the Settings Updated
+     * log. Otherwise it is logged on its own when option logging is on.
+     *
+     * @param string $option
+     * @param bool   $hasOld
+     * @param mixed  $oldValue
+     * @param bool   $hasNew
+     * @param mixed  $newValue
+     * @param string $action
+     *
+     * @return void
+     */
+    protected function optionChanged(
+        string $option,
+        bool $hasOld,
+        $oldValue,
+        bool $hasNew,
+        $newValue,
+        string $action
+    ): void {
+        if ($this->watchingOptions() == false || $this->ignoreOption($option)) {
+            return;
+        }
+
+        if ($this->settingsPage !== null) {
+            if (isset($this->settingsSeen[$option]) == false) {
+                $this->settingsSeen[$option] = true;
+                if ($hasOld) {
+                    $this->settingsOld[$option] = $oldValue;
+                }
+            }
+
+            if ($hasNew) {
+                $this->settingsNew[$option] = $newValue;
+            } else {
+                unset($this->settingsNew[$option]);
+            }
+
+            return;
+        }
+
+        if ($this->customizerPublishing == false && $this->shouldLogOptionRequest()) {
+            $changes = $this->getChanges(
+                $hasOld ? [$option => $oldValue] : [],
+                $hasNew ? [$option => $newValue] : []
+            );
+
+            if ($changes) {
+                Logtivity::log($action)
+                    ->setContext($option)
+                    ->addChanges($changes)
+                    ->send();
+            }
+        }
+    }
+
+    /**
+     * Option hooks fire for every option write, transients included, so this
+     * is checked before anything else
+     *
+     * @return bool
+     */
+    protected function watchingOptions(): bool
+    {
+        return $this->settingsPage !== null || $this->optionLogging;
+    }
+
+    /**
+     * Individual option changes are logged for admin, REST and WP-CLI requests
+     * that change something, but not for page views or cron.
+     *
+     * @return bool
+     */
+    protected function shouldLogOptionRequest(): bool
+    {
+        if (wp_doing_cron()) {
+            return false;
+        }
+
+        if (defined('WP_CLI') && WP_CLI) {
+            return true;
+        }
+
+        $method = $this->getRequestMethod();
+        if ($method === '' || $method === 'GET') {
+            return false;
+        }
+
+        return is_admin() || (defined('REST_REQUEST') && REST_REQUEST);
+    }
+
+    /**
+     * @param string $option
+     *
+     * @return bool
+     */
+    protected function ignoreOption(string $option): bool
+    {
+        if (in_array($option, $this->ignoredOptions, true)) {
+            return true;
+        }
+
+        foreach ($this->ignoredWildcardOptions as $wildcard) {
+            if (strpos($option, $wildcard) !== false) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -261,9 +633,11 @@ class Logtivity_Core extends Logtivity_Abstract_Logger
     private function getRequestMethod(): string
     {
         return isset($_SERVER['REQUEST_METHOD'])
-            ? sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD']))
+            ? strtoupper(sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'])))
             : '';
     }
+
+    // Permalinks
 
     /**
      * @param string $oldStructure
@@ -271,12 +645,12 @@ class Logtivity_Core extends Logtivity_Abstract_Logger
      *
      * @return void
      */
-    public function permalinksUpdated(string $oldStructure, string $newStructure): void
+    public function permalinksUpdated($oldStructure, $newStructure): void
     {
         Logtivity::log()
             ->setAction('Permalinks Updated')
-            ->setContext($this->getPermalinkStructure($newStructure))
-            ->addMeta('Old Structure', $this->getPermalinkStructure($oldStructure))
+            ->setContext($this->getPermalinkStructure((string)$newStructure))
+            ->addMeta('Old Structure', $this->getPermalinkStructure((string)$oldStructure))
             ->send();
     }
 
@@ -288,6 +662,96 @@ class Logtivity_Core extends Logtivity_Abstract_Logger
     private function getPermalinkStructure(string $structure): string
     {
         return $structure ?: 'Plain';
+    }
+
+    // Widgets
+
+    /**
+     * The block widget editor renders a legacy widget's form through this
+     * endpoint as it is edited, running widget_update_callback without saving.
+     *
+     * @param mixed           $response
+     * @param array           $handler
+     * @param WP_REST_Request $request
+     *
+     * @return mixed
+     */
+    public function restRequestStarting($response, $handler, $request)
+    {
+        if (
+            $request instanceof WP_REST_Request
+            && preg_match('#^/wp/v2/widget-types/[^/]+/encode$#', $request->get_route())
+        ) {
+            $this->widgetPreview = true;
+        }
+
+        return $response;
+    }
+
+    /**
+     * @param mixed           $response
+     * @param array           $handler
+     * @param WP_REST_Request $request
+     *
+     * @return mixed
+     */
+    public function restRequestFinished($response, $handler, $request)
+    {
+        $this->widgetPreview = false;
+
+        return $response;
+    }
+
+    /**
+     * $instance is false when the widget rejected the change or an earlier
+     * filter cancelled the save.
+     *
+     * @param array|false $instance
+     * @param array       $newInstance
+     * @param array       $oldInstance
+     * @param WP_Widget   $widget
+     *
+     * @return array|false
+     */
+    public function widgetUpdated($instance, $newInstance, $oldInstance, $widget)
+    {
+        if (
+            is_array($instance)
+            && $widget instanceof WP_Widget
+            && $this->widgetPreview == false
+            && $widget->is_preview() == false
+        ) {
+            $changes = $this->getChanges((array)$oldInstance, $instance);
+
+            if ($changes) {
+                $title   = is_string($instance['title'] ?? null) ? $instance['title'] : '';
+                $sidebar = $this->getWidgetSidebarName($widget);
+
+                Logtivity::log('Widget Updated')
+                    ->setContext($title ?: $widget->name)
+                    ->addMeta('Widget', $widget->name)
+                    ->addMeta('Widget ID', $widget->id)
+                    ->addMetaIf($sidebar, 'Sidebar', $sidebar)
+                    ->addChanges($changes)
+                    ->send();
+            }
+        }
+
+        return $instance;
+    }
+
+    /**
+     * @param WP_Widget $widget
+     *
+     * @return ?string
+     */
+    protected function getWidgetSidebarName(WP_Widget $widget): ?string
+    {
+        global $wp_registered_sidebars;
+
+        $sidebarId = is_active_widget(false, $widget->id, $widget->id_base, true);
+
+        return $sidebarId ? ($wp_registered_sidebars[$sidebarId]['name'] ?? $sidebarId) : null;
     }
 }
 

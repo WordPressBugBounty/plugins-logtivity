@@ -5,7 +5,7 @@
  * @copyright 2025-2026 Logtivity. All rights reserved
  * @contact   logtivity.io, hello@logtivity.io
  *
- * This file is part of Logtivity
+ * This file is part of PublishPress Activity
  */
 
 class Logtivity_Response
@@ -139,6 +139,17 @@ class Logtivity_Response
                 $this->message = (($this->body['message'] ?? $this->message) ?: 'Unknown error');
             }
         }
+    }
+
+    /**
+     * The server answered with a 5xx. A request that never reached it (a WP_Error)
+     * is also given code 500, but is not a server error.
+     *
+     * @return bool
+     */
+    public function isServerError(): bool
+    {
+        return ($this->response instanceof WP_Error) == false && $this->code >= 500;
     }
 
     /**

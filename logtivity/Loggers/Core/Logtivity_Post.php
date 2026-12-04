@@ -6,20 +6,20 @@
  * @copyright 2024-2026 Logtivity. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
- * This file is part of Logtivity.
+ * This file is part of PublishPress Activity.
  *
- * Logtivity is free software: you can redistribute it and/or modify
+ * PublishPress Activity is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
  * (at your option) any later version.
  *
- * Logtivity is distributed in the hope that it will be useful,
+ * PublishPress Activity is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Logtivity.  If not, see <https://www.gnu.org/licenses/>.
+ * along with PublishPress Activity.  If not, see <https://www.gnu.org/licenses/>.
  */
 
 // phpcs:disable PSR1.Files.SideEffects.FoundWithSymbols
@@ -96,10 +96,6 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
         'revision',
         'customize_changeset',
         'nav_menu_item',
-        /* @TODO: These need to be moved to the EDD Logger */
-        'edd_log',
-        'edd_payment',
-        'edd_license_log',
     ];
 
     /**
@@ -140,21 +136,6 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
         //add_action('attachment_updated', [$this, 'attachment_updated'], 10, 3);
         add_filter('wp_handle_upload', [$this, 'wp_handle_upload'], 10, 2);
         add_action('deleted_post', [$this, 'deleted_post'], 10, 2);
-    }
-
-    public function __call(string $name, array $arguments)
-    {
-        $log = Logtivity::log($name)
-            ->setContext('TESTING');
-
-        foreach ($arguments as $i => $argument) {
-            $log->addMeta('Arg #' . ($i + 1), $argument);
-        }
-
-        $log->addTrace()->send();
-
-        // For filters
-        return $arguments[0] ?? null;
     }
 
     /**
@@ -204,8 +185,8 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
         if (
             $post
             && $this->shouldIgnorePost($post) == false
-            && array_search($key, $this->ignoreDataKeys) == false
-            && $oldValue != $value
+            && in_array($key, $this->ignoreDataKeys, true) == false
+            && logtivity_normalize_value($oldValue) !== logtivity_normalize_value($value)
             && $post->post_type != 'attachment' // @TODO: deal with these later
         ) {
             $action = sprintf(
@@ -247,7 +228,7 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
             $categories = $this->getCategoryNames($terms);
 
             if (
-                $categories != $oldPost['post_category']
+                $categories !== $oldPost['post_category']
                 && $this->recentlyLogged($objectId, 'post') == false
             ) {
                 // Thw normal post updated entry probably missed category changes
@@ -302,7 +283,10 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
             $oldMeta = $this->sanitizeDataFields($this->meta[$postId] ?? []);
             $meta    = $this->sanitizeDataFields($this->getPostMeta($postId));
 
-            if ($contentChanged || $oldData != $data || $oldMeta != $meta) {
+            $dataChanges = logtivity_diff($oldData, $data);
+            $metaChanges = logtivity_diff($oldMeta, $meta);
+
+            if ($contentChanged || $dataChanges || $metaChanges) {
                 $revisions = wp_get_post_revisions($postId);
 
                 Logtivity::log($this->getPostAction($data, $oldData))
@@ -313,8 +297,8 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
                     ->addMeta('Revisions', count($revisions), false)
                     ->addMeta('View Revision', $this->getRevisionLink($revisions))
                     ->addMetaIf($contentChanged, 'Content Changed', 'Yes')
-                    ->addMetaChanges($oldData, $data)
-                    ->addMetaChanges($oldMeta, $meta)
+                    ->addChanges($dataChanges)
+                    ->addChanges($metaChanges)
                     ->send();
 
                 $this->setRecentlyLogged($postId, 'post');
@@ -342,7 +326,7 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
     {
         if ($this->shouldIgnorePost($post) == false) {
             $postData = $this->sanitizeDataFields($this->getPostData($post));
-            unset($postData['Post Content']);
+            unset($postData['post_content']);
 
             $metaData = $this->sanitizeDataFields($this->meta[$postId] ?? []);
 
@@ -472,13 +456,13 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
      */
     protected function getPostAction(array $current, $previous): string
     {
-        $type   = ucfirst($current['Post Type'] ?? 'Post');
-        $status = $current['Post Status'] ?? '';
+        $type   = ucfirst($current['post_type'] ?? 'Post');
+        $status = $current['post_status'] ?? '';
 
         if (is_string($previous)) {
             $change = $previous;
         } else {
-            $oldStatus = $previous['Post Status'] ?? '';
+            $oldStatus = $previous['post_status'] ?? '';
             $change    = ($status != $oldStatus) ? ($this->statusTexts[$status] ?? null) : 'Updated';
         }
 
@@ -493,15 +477,14 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
      */
     protected function checkContent(array &$old, array &$current): bool
     {
-        // Assume arrays have already been sanitized
-        $key = 'Post Content';
+        $key = 'post_content';
 
-        if (isset($old[$key])) {
-            $contentChanged = $old[$key] != $current[$key];
-            unset($old[$key], $current[$key]);
-        }
+        $contentChanged = isset($old[$key]) && $old[$key] !== ($current[$key] ?? null);
 
-        return $contentChanged ?? false;
+        // The content hash is reported as "Content Changed", never as a value
+        unset($old[$key], $current[$key]);
+
+        return $contentChanged;
     }
 
     /**
@@ -520,14 +503,21 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
     }
 
     /**
+     * Integration loggers add the post types their plugin uses for internal
+     * records with the logtivity_ignored_post_types filter. It is applied here
+     * rather than when hooks are registered because integrations load after the
+     * core loggers.
+     *
      * @param WP_Post $post
      *
      * @return bool
      */
     protected function shouldIgnorePost(WP_Post $post): bool
     {
+        $ignoreTypes = (array)apply_filters('logtivity_ignored_post_types', $this->ignoreTypes);
+
         return in_array($post->post_status, $this->ignoreStatuses)
-            || in_array($post->post_type, $this->ignoreTypes);
+            || in_array($post->post_type, $ignoreTypes, true);
     }
 }
 

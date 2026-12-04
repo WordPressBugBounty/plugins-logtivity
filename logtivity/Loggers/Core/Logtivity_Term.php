@@ -6,20 +6,20 @@
  * @copyright 2024-2026 Logtivity. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
- * This file is part of Logtivity.
+ * This file is part of PublishPress Activity.
  *
- * Logtivity is free software: you can redistribute it and/or modify
+ * PublishPress Activity is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
  * (at your option) any later version.
  *
- * Logtivity is distributed in the hope that it will be useful,
+ * PublishPress Activity is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Logtivity.  If not, see <https://www.gnu.org/licenses/>.
+ * along with PublishPress Activity.  If not, see <https://www.gnu.org/licenses/>.
  */
 
 class Logtivity_Term extends Logtivity_Abstract_Logger
@@ -29,7 +29,6 @@ class Logtivity_Term extends Logtivity_Abstract_Logger
      */
     protected array $ignoreTaxonomies = [
         'nav_menu',
-        'edd_log_type',
     ];
 
     /**
@@ -61,7 +60,7 @@ class Logtivity_Term extends Logtivity_Abstract_Logger
      */
     public function saveOriginalData($termId, $ttId, $taxonomy): void
     {
-        if (in_array($taxonomy, $this->ignoreTaxonomies) == false) {
+        if ($this->shouldIgnoreTaxonomy($taxonomy) == false) {
             $term = get_term($termId, $taxonomy);
 
             if ($term && $term instanceof WP_Term) {
@@ -81,7 +80,7 @@ class Logtivity_Term extends Logtivity_Abstract_Logger
      */
     public function saved_term($termId, $ttId, $taxonomy, $update): void
     {
-        if (in_array($taxonomy, $this->ignoreTaxonomies) == false) {
+        if ($this->shouldIgnoreTaxonomy($taxonomy) == false) {
             $term = get_term($termId, $taxonomy);
             if ($term && $term instanceof WP_Term) {
                 $term = get_object_vars($term);
@@ -92,15 +91,18 @@ class Logtivity_Term extends Logtivity_Abstract_Logger
             $meta    = $this->sanitizeDataFields($this->getMetadata('term', $termId));
             $oldMeta = $this->sanitizeDataFields($this->metas[$termId] ?? []);
 
-            if ($term != $oldTerm || $meta != $oldMeta) {
+            $termChanges = logtivity_diff($oldTerm, $term);
+            $metaChanges = logtivity_diff($oldMeta, $meta);
+
+            if ($termChanges || $metaChanges) {
                 Logtivity::log('Term ' . ($update ? 'Updated' : 'Created'))
                     ->setContext($taxonomy)
                     ->addMeta('Term ID', $term['term_id'])
                     ->addMeta('Name', $term['name'])
                     ->addMeta('Slug', $term['slug'])
                     ->addMeta('Edit', get_edit_term_link($termId))
-                    ->addMetaChanges($oldTerm, $term)
-                    ->addMetaChanges($oldMeta, $meta)
+                    ->addChanges($termChanges)
+                    ->addChanges($metaChanges)
                     ->send();
             }
         }
@@ -116,7 +118,7 @@ class Logtivity_Term extends Logtivity_Abstract_Logger
      */
     public function delete_term($termId, $ttId, $taxonomy, $term): void
     {
-        if (in_array($taxonomy, $this->ignoreTaxonomies) == false) {
+        if ($this->shouldIgnoreTaxonomy($taxonomy) == false) {
             Logtivity::log()
                 ->setAction('Term Deleted')
                 ->setContext($taxonomy)
@@ -125,6 +127,23 @@ class Logtivity_Term extends Logtivity_Abstract_Logger
                 ->addMeta('Slug', $term->slug)
                 ->send();
         }
+    }
+
+    /**
+     * Integration loggers add the taxonomies their plugin uses for internal
+     * records with the logtivity_ignored_taxonomies filter. It is applied here
+     * rather than when hooks are registered because integrations load after the
+     * core loggers.
+     *
+     * @param string $taxonomy
+     *
+     * @return bool
+     */
+    protected function shouldIgnoreTaxonomy($taxonomy): bool
+    {
+        $ignoreTaxonomies = (array)apply_filters('logtivity_ignored_taxonomies', $this->ignoreTaxonomies);
+
+        return in_array($taxonomy, $ignoreTaxonomies, true);
     }
 }
 

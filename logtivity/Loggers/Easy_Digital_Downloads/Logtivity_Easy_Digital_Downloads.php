@@ -6,26 +6,49 @@
  * @copyright 2024-2026 Logtivity. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
- * This file is part of Logtivity.
+ * This file is part of PublishPress Activity.
  *
- * Logtivity is free software: you can redistribute it and/or modify
+ * PublishPress Activity is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
  * (at your option) any later version.
  *
- * Logtivity is distributed in the hope that it will be useful,
+ * PublishPress Activity is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Logtivity.  If not, see <https://www.gnu.org/licenses/>.
+ * along with PublishPress Activity.  If not, see <https://www.gnu.org/licenses/>.
  */
 
 class Logtivity_Easy_Digital_Downloads extends Logtivity_Abstract_Easy_Digital_Downloads
 {
+    /**
+     * Post types EDD uses for its own records, which the post logger shouldn't log
+     *
+     * @var string[]
+     */
+    protected array $ignorePostTypes = [
+        'edd_log',
+        'edd_payment',
+        'edd_license_log',
+    ];
+
+    /**
+     * Taxonomies EDD uses for its own records, which the term logger shouldn't log
+     *
+     * @var string[]
+     */
+    protected array $ignoreTaxonomies = [
+        'edd_log_type',
+    ];
+
     public function __construct()
     {
+        add_filter('logtivity_ignored_post_types', [$this, 'ignorePostTypes']);
+        add_filter('logtivity_ignored_taxonomies', [$this, 'ignoreTaxonomies']);
+
         add_action('edd_post_add_to_cart', [$this, 'itemAddedToCart'], 10, 3);
         add_action('edd_post_remove_from_cart', [$this, 'itemRemovedFromCart'], 10, 2);
         add_action('edd_customer_post_create', [$this, 'customerCreated'], 10, 2);
@@ -33,6 +56,26 @@ class Logtivity_Easy_Digital_Downloads extends Logtivity_Abstract_Easy_Digital_D
         add_action('edd_process_verified_download', [$this, 'fileDownloaded'], 10, 4);
         add_action('edd_cart_discount_set', [$this, 'discountApplied'], 10, 2);
         add_action('edd_cart_discount_removed', [$this, 'discountRemoved'], 10, 2);
+    }
+
+    /**
+     * @param string[] $postTypes
+     *
+     * @return string[]
+     */
+    public function ignorePostTypes($postTypes): array
+    {
+        return array_merge((array)$postTypes, $this->ignorePostTypes);
+    }
+
+    /**
+     * @param string[] $taxonomies
+     *
+     * @return string[]
+     */
+    public function ignoreTaxonomies($taxonomies): array
+    {
+        return array_merge((array)$taxonomies, $this->ignoreTaxonomies);
     }
 
     /**

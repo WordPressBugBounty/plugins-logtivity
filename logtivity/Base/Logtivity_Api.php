@@ -6,20 +6,20 @@
  * @copyright 2024-2026 Logtivity. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
- * This file is part of Logtivity.
+ * This file is part of PublishPress Activity.
  *
- * Logtivity is free software: you can redistribute it and/or modify
+ * PublishPress Activity is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
  * (at your option) any later version.
  *
- * Logtivity is distributed in the hope that it will be useful,
+ * PublishPress Activity is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Logtivity.  If not, see <https://www.gnu.org/licenses/>.
+ * along with PublishPress Activity.  If not, see <https://www.gnu.org/licenses/>.
  */
 
 class Logtivity_Api
@@ -90,7 +90,7 @@ class Logtivity_Api
     }
 
     /**
-     * Make a request to the Logtivity API
+     * Make a request to the PublishPress Activity API
      *
      * @param string $url
      * @param ?array $body
@@ -130,8 +130,11 @@ class Logtivity_Api
 
                     $this->updateSettings($response->body['settings'] ?? []);
                 } else {
-                    if ($this->getCurlError($response->error) != static::CURL_TIMEOUT) {
-                        // Something other than a timeout went wrong with the request
+                    if (
+                        $response->isServerError() == false
+                        && $this->getCurlError($response->error) != static::CURL_TIMEOUT
+                    ) {
+                        // Something other than a timeout or a passing server error went wrong
                         $newStatus = 'fail';
                     }
 

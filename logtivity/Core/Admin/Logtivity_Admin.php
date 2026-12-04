@@ -6,20 +6,20 @@
  * @copyright 2024-2026 Logtivity. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
- * This file is part of Logtivity.
+ * This file is part of PublishPress Activity.
  *
- * Logtivity is free software: you can redistribute it and/or modify
+ * PublishPress Activity is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
  * (at your option) any later version.
  *
- * Logtivity is distributed in the hope that it will be useful,
+ * PublishPress Activity is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Logtivity.  If not, see <https://www.gnu.org/licenses/>.
+ * along with PublishPress Activity.  If not, see <https://www.gnu.org/licenses/>.
  */
 
 // phpcs:disable PSR1.Files.SideEffects.FoundWithSymbols
@@ -116,23 +116,37 @@ class Logtivity_Admin
      */
     public function registerOptionsPage(): void
     {
+        $whiteLabel = $this->options->isWhiteLabelMode();
+        $logsPage   = $whiteLabel ? 'lgtvy-logs' : 'logtivity';
+
         if (!apply_filters('logtivity_hide_from_menu', false)) {
             add_menu_page(
-                ($this->options->isWhiteLabelMode() ? 'Logs' : 'Logtivity'),
-                ($this->options->isWhiteLabelMode() ? 'Logs' : 'Logtivity'),
+                $this->options->pluginName(),
+                $whiteLabel ? __('Logs', 'logtivity') : __('Activity', 'logtivity'),
                 Logtivity::ACCESS_LOGS,
-                ($this->options->isWhiteLabelMode() ? 'lgtvy-logs' : 'logtivity'),
+                $logsPage,
                 [$this, 'showLogIndexPage'],
                 'dashicons-chart-area',
                 26
+            );
+
+            // Same slug as the top-level menu, so this renames its first submenu item
+            add_submenu_page(
+                $logsPage,
+                $this->options->pluginName(),
+                __('Logs', 'logtivity'),
+                Logtivity::ACCESS_LOGS,
+                $logsPage,
+                [$this, 'showLogIndexPage']
             );
         }
 
         if (!apply_filters('logtivity_hide_settings_page', false)) {
             add_submenu_page(
-                $this->options->isWhiteLabelMode() ? 'lgtvy-logs' : 'logtivity',
-                'Logtivity Settings',
-                'Settings',
+                $logsPage,
+                /* translators: %s: plugin name. */
+                sprintf(__('%s Settings', 'logtivity'), $this->options->pluginName()),
+                __('Settings', 'logtivity'),
                 Logtivity::ACCESS_SETTINGS,
                 'logtivity-settings',
                 [$this, 'showSettingsPage']
@@ -141,7 +155,7 @@ class Logtivity_Admin
 
         if ($this->options->getApiKey() == false) {
             add_submenu_page(
-                $this->options->isWhiteLabelMode() ? 'lgtvy-logs' : 'logtivity',
+                $logsPage,
                 'Register Site',
                 'Register Site',
                 Logtivity::ACCESS_SETTINGS,
@@ -274,7 +288,11 @@ class Logtivity_Admin
                 if ($response instanceof WP_Error) {
                     wp_send_json_error($response);
                 } else {
-                    wp_send_json_success($response);
+                    wp_send_json_success([
+                        'code'    => $response->code,
+                        'message' => $response->message,
+                        'error'   => $response->error,
+                    ]);
                 }
             } else {
                 wp_send_json_error('Invalid Request');

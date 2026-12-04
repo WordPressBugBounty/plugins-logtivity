@@ -5,7 +5,7 @@
  * @copyright 2025-2026 Logtivity. All rights reserved
  * @contact   logtivity.io, hello@logtivity.io
  *
- * This file is part of Logtivity
+ * This file is part of PublishPress Activity
  */
 
 // phpcs:disable Squiz.Classes.ValidClassName.NotCamelCaps

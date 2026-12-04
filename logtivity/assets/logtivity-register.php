@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Plugin Name: Logtivity Site Registration
+ * Plugin Name: PublishPress Activity Site Registration
  */
 
 abstract class Logtivity_Register

@@ -6,20 +6,20 @@
  * @copyright 2024-2026 Logtivity. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
- * This file is part of Logtivity.
+ * This file is part of PublishPress Activity.
  *
- * Logtivity is free software: you can redistribute it and/or modify
+ * PublishPress Activity is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
  * (at your option) any later version.
  *
- * Logtivity is distributed in the hope that it will be useful,
+ * PublishPress Activity is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Logtivity.  If not, see <https://www.gnu.org/licenses/>.
+ * along with PublishPress Activity.  If not, see <https://www.gnu.org/licenses/>.
  */
 
 // phpcs:disable PSR1.Classes.ClassDeclaration.MissingNamespace
@@ -285,8 +285,33 @@ class Logtivity_Options
     }
 
     /**
+     * The name of this WordPress plugin, for the admin menu, page titles and
+     * anything else that refers to the plugin itself. The custom name applies only
+     * in White Label Mode, so a page never mixes the PublishPress logo with another name.
+     *
      * @return string
      */
+    public function pluginName(): string
+    {
+        $name = $this->isWhiteLabelMode() ? $this->customPluginName() : '';
+
+        return $name ?: __('PublishPress Activity', 'logtivity');
+    }
+
+    /**
+     * The name of the hosted service this plugin sends logs to: its accounts,
+     * teams, dashboard and API. In White Label Mode the custom name stands in for
+     * both, so the service is never named on a white-labelled site.
+     *
+     * @return string
+     */
+    public function appName(): string
+    {
+        $name = $this->isWhiteLabelMode() ? $this->customPluginName() : '';
+
+        return $name ?: __('PublishPress Activity', 'logtivity');
+    }
+
     public function customPluginName(): string
     {
         return (string)$this->getOption('logtivity_custom_plugin_name');
@@ -313,21 +338,65 @@ class Logtivity_Options
         }
 
         $settings = array_intersect_key($data, $this->settings);
+        $stored   = $this->getStoredValues(static::SETTINGS_OPTION);
 
-        $changes = [];
+        $changes   = [];
+        $oldValues = [];
         foreach ($settings as $key => $value) {
             $value = $this->sanitizeSetting($this->settings[$key], $value);
 
             if ($this->validateSetting($this->settings[$key], $value)) {
-                $changes[$key] = $value;
+                $changes[$key]   = $value;
+                $oldValues[$key] = array_key_exists($key, $stored) ? $stored[$key] : $this->settings[$key]['default'];
             }
         }
 
         $this->saveChanges(static::SETTINGS_OPTION, $changes);
 
         if ($checkApiKey) {
-            $this->checkApiKey($settings['logtivity_site_api_key'] ?? null);
+            $this->checkApiKey(
+                $settings['logtivity_site_api_key'] ?? null,
+                $this->getSettingChanges($oldValues, $changes)
+            );
         }
+    }
+
+    /**
+     * The settings whose effective value changed, for the Settings Updated log.
+     * Values are compared as the type their rule expects, so a setting saved for
+     * the first time with its default value isn't reported, and the API key is
+     * hidden.
+     *
+     * @param array $oldValues
+     * @param array $newValues
+     *
+     * @return array[] Keyed by display label, in the form logtivity_diff() returns
+     */
+    protected function getSettingChanges(array $oldValues, array $newValues): array
+    {
+        $changes = [];
+        foreach ($newValues as $key => $new) {
+            $old = $oldValues[$key] ?? null;
+
+            if (($this->settings[$key]['rule'] ?? null) === 'is_bool') {
+                $old = (bool)$old;
+                $new = (bool)$new;
+            } else {
+                $old = (string)$old;
+                $new = (string)$new;
+            }
+
+            if ($old !== $new) {
+                if ($key === 'logtivity_site_api_key') {
+                    $old = $old === '' ? '' : '[Hidden]';
+                    $new = $new === '' ? '' : '[Hidden - Changed]';
+                }
+
+                $changes[preg_replace('/^logtivity_/', '', $key)] = ['old' => $old, 'new' => $new];
+            }
+        }
+
+        return $changes;
     }
 
     /**
@@ -456,15 +525,18 @@ class Logtivity_Options
 
     /**
      * @param ?string $apiKey
+     * @param array[] $changes The changed settings, from getSettingChanges()
      *
      * @return void
      */
-    public function checkApiKey(?string $apiKey): void
+    public function checkApiKey(?string $apiKey, array $changes = []): void
     {
         if ($apiKey) {
             Logtivity::log()
                 ->setAction('Settings Updated')
-                ->setContext('Logtivity')
+                ->setContext(basename(dirname(__DIR__, 2)) . '/logtivity.php')
+                ->addMeta('Name', $this->pluginName())
+                ->addChanges($changes)
                 ->waitForResponse()
                 ->send();
         }

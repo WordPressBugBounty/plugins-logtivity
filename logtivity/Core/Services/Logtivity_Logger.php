@@ -6,20 +6,20 @@
  * @copyright 2024-2026 Logtivity. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
- * This file is part of Logtivity.
+ * This file is part of PublishPress Activity.
  *
- * Logtivity is free software: you can redistribute it and/or modify
+ * PublishPress Activity is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
  * (at your option) any later version.
  *
- * Logtivity is distributed in the hope that it will be useful,
+ * PublishPress Activity is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Logtivity.  If not, see <https://www.gnu.org/licenses/>.
+ * along with PublishPress Activity.  If not, see <https://www.gnu.org/licenses/>.
  */
 
 // phpcs:disable PSR1.Classes.ClassDeclaration.MissingNamespace
@@ -204,6 +204,9 @@ class Logtivity_Logger extends Logtivity_Api
     }
 
     /**
+     * Add a meta entry for each value that differs between the two arrays.
+     * Pass raw keys and values, not display labels.
+     *
      * @param array $oldValues
      * @param array $newValues
      *
@@ -211,13 +214,26 @@ class Logtivity_Logger extends Logtivity_Api
      */
     public function addMetaChanges(array $oldValues, array $newValues): self
     {
-        $keys = array_unique(array_merge(array_keys($oldValues), array_keys($newValues)));
-        foreach ($keys as $key) {
-            $value    = logtivity_logger_value($newValues[$key] ?? null);
-            $oldValue = logtivity_logger_value($oldValues[$key] ?? null);
-            if ($value != $oldValue) {
-                $this->addMeta($key, sprintf('%s => %s', $oldValue, $value));
-            }
+        return $this->addChanges(logtivity_diff($oldValues, $newValues));
+    }
+
+    /**
+     * Add a meta entry for each change returned by logtivity_diff(). Use this
+     * instead of addMetaChanges() when the caller already has the diff, e.g.
+     * because it decides whether to log based on whether anything changed.
+     *
+     * @param array[] $changes
+     *
+     * @return $this
+     */
+    public function addChanges(array $changes): self
+    {
+        foreach ($changes as $key => $change) {
+            // Already formatted, so bypass addMeta()'s value conversion
+            $this->meta[] = [
+                'key'   => logtivity_logger_label((string)$key),
+                'value' => logtivity_format_change($change),
+            ];
         }
 
         return $this;
@@ -300,7 +316,7 @@ class Logtivity_Logger extends Logtivity_Api
     }
 
     /**
-     * Send the logged data to Logtivity
+     * Send the logged data to PublishPress Activity
      *
      * @return void
      */
