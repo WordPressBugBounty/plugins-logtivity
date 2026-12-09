@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -51,8 +51,16 @@
                     <td class="lgtvy-action"><?php echo esc_html($log->action); ?></td>
                     <td class="lgtvy-context"><?php echo esc_html($log->context); ?></td>
                     <td>
+                        <?php
+                        $username   = (string)($log->action_username ?? $log->action_user_id);
+                        $profileUrl = $username === '' ? null : logtivity_user_profile_url($log->action_user_id);
+                        ?>
                         <span class="lgtvy-username">
-                            <?php echo esc_html($log->action_username ?? $log->action_user_id); ?>
+                            <?php if ($profileUrl) : ?>
+                                <a href="<?php echo esc_url($profileUrl); ?>"><?php echo esc_html($username); ?></a>
+                            <?php else : ?>
+                                <?php echo esc_html($username); ?>
+                            <?php endif; ?>
                         </span>
                         <span class="lgtvy-ip"><?php echo esc_html($log->ip_address); ?></span>
                     </td>

@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -133,6 +133,26 @@ function logtivity_option_lock(string $key): void
         esc_html_e('This option has been set in code.', 'logtivity');
         echo '</p>';
     }
+}
+
+/**
+ * The profile screen of the user a log names, while that user still exists
+ * and the viewer may edit them
+ *
+ * @param mixed $userId
+ *
+ * @return ?string
+ */
+function logtivity_user_profile_url($userId): ?string
+{
+    $userId = (int)$userId;
+
+    if ($userId > 0 && get_userdata($userId)) {
+        // Empty when the viewer may not edit this user
+        return get_edit_user_link($userId) ?: null;
+    }
+
+    return null;
 }
 
 /**

@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -29,6 +29,16 @@
 class Logtivity_Admin
 {
     /**
+     * The logs page, in both modes, so its address doesn't change with White Label Mode
+     */
+    public const LOGS_PAGE = 'logtivity';
+
+    /**
+     * The logs page in White Label Mode before 3.3.15, kept to redirect old bookmarks
+     */
+    public const OLD_WHITE_LABEL_LOGS_PAGE = 'lgtvy-logs';
+
+    /**
      * @var Logtivity_Options
      */
     protected Logtivity_Options $options;
@@ -48,6 +58,7 @@ class Logtivity_Admin
 
         add_filter('logtivity_hide_from_menu', [$this, 'shouldHidePluginFromUI']);
         add_filter('all_plugins', [$this, 'maybeHideFromMenu']);
+        add_filter('plugin_row_meta', [$this, 'whiteLabelPluginRowMeta'], 10, 2);
 
         $this->options = new Logtivity_Options();
     }
@@ -67,11 +78,21 @@ class Logtivity_Admin
      */
     public function maybeHideFromMenu(array $plugins): array
     {
-        $name = (new Logtivity_Options())->customPluginName();
-        if ($name) {
-            if (isset($plugins['logtivity/logtivity.php'])) {
-                $plugins['logtivity/logtivity.php']['Name'] = $name;
-            }
+        $pluginFile = $this->pluginFile();
+
+        if (isset($plugins[$pluginFile]) && $this->options->isWhiteLabelMode()) {
+            // Nothing on the Plugins screen may name or link to PublishPress
+            $plugins[$pluginFile] = array_merge(
+                $plugins[$pluginFile],
+                [
+                    'Name'       => $this->options->pluginName(),
+                    'Title'      => $this->options->pluginName(),
+                    'PluginURI'  => '',
+                    'Author'     => '',
+                    'AuthorName' => '',
+                    'AuthorURI'  => '',
+                ]
+            );
         }
 
         if (!$this->shouldHidePluginFromUI()) {
@@ -83,7 +104,7 @@ class Logtivity_Admin
 
         if ($shouldHide) {
             $hiddenPlugins = [
-                'logtivity/logtivity.php',
+                $pluginFile,
             ];
 
             foreach ($hiddenPlugins as $hiddenPlugin) {
@@ -91,6 +112,33 @@ class Logtivity_Admin
             }
         }
         return $plugins;
+    }
+
+    /**
+     * In White Label Mode, drop the "View details" link, which opens the plugin's
+     * WordPress.org page. "Visit plugin site" is already gone with the plugin URI.
+     *
+     * @param string[] $pluginMeta
+     * @param string   $pluginFile
+     *
+     * @return string[]
+     */
+    public function whiteLabelPluginRowMeta($pluginMeta, $pluginFile): array
+    {
+        $pluginMeta = (array)$pluginMeta;
+
+        if ($pluginFile !== $this->pluginFile() || $this->options->isWhiteLabelMode() == false) {
+            return $pluginMeta;
+        }
+
+        return array_values(
+            array_filter(
+                $pluginMeta,
+                function ($meta): bool {
+                    return strpos((string)$meta, 'tab=plugin-information') === false;
+                }
+            )
+        );
     }
 
     /**
@@ -116,13 +164,15 @@ class Logtivity_Admin
      */
     public function registerOptionsPage(): void
     {
-        $whiteLabel = $this->options->isWhiteLabelMode();
-        $logsPage   = $whiteLabel ? 'lgtvy-logs' : 'logtivity';
+        $logsPage = static::LOGS_PAGE;
 
         if (!apply_filters('logtivity_hide_from_menu', false)) {
+            $customName = $this->options->isWhiteLabelMode() ? $this->options->customPluginName() : '';
+            $menuTitle  = $customName ?: __('Activity', 'logtivity');
+
             add_menu_page(
                 $this->options->pluginName(),
-                $whiteLabel ? __('Logs', 'logtivity') : __('Activity', 'logtivity'),
+                esc_html($menuTitle),
                 Logtivity::ACCESS_LOGS,
                 $logsPage,
                 [$this, 'showLogIndexPage'],
@@ -139,6 +189,19 @@ class Logtivity_Admin
                 $logsPage,
                 [$this, 'showLogIndexPage']
             );
+
+            // Hidden page at the old White Label Mode address, so bookmarks still reach the logs
+            $oldPage = add_submenu_page(
+                '',
+                $this->options->pluginName(),
+                '',
+                Logtivity::ACCESS_LOGS,
+                static::OLD_WHITE_LABEL_LOGS_PAGE,
+                '__return_null'
+            );
+            if ($oldPage) {
+                add_action('load-' . $oldPage, [$this, 'redirectOldLogsPage']);
+            }
         }
 
         if (!apply_filters('logtivity_hide_settings_page', false)) {
@@ -156,13 +219,37 @@ class Logtivity_Admin
         if ($this->options->getApiKey() == false) {
             add_submenu_page(
                 $logsPage,
-                'Register Site',
-                'Register Site',
+                __('Register Site', 'logtivity'),
+                __('Register', 'logtivity'),
                 Logtivity::ACCESS_SETTINGS,
                 'logtivity-register-site',
                 [$this, 'showRegisterSitePage']
             );
         }
+    }
+
+    /**
+     * The plugin's main file as WordPress lists it, such as logtivity/logtivity.php
+     *
+     * @return string
+     */
+    protected function pluginFile(): string
+    {
+        return plugin_basename(dirname(__DIR__, 2) . '/logtivity.php');
+    }
+
+    /**
+     * @return void
+     */
+    public function redirectOldLogsPage(): void
+    {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only carries the query along to the new address.
+        $query = map_deep(wp_unslash($_GET), 'sanitize_text_field');
+
+        $query['page'] = static::LOGS_PAGE;
+
+        wp_safe_redirect(add_query_arg(urlencode_deep($query), admin_url('admin.php')));
+        exit;
     }
 
     /**
@@ -265,7 +352,7 @@ class Logtivity_Admin
     {
         try {
             if (!current_user_can(Logtivity::ACCESS_SETTINGS)) {
-                wp_send_json_error('Unauthorized');
+                wp_send_json_error(__('Unauthorized', 'logtivity'));
             }
 
             $nonce = isset($_POST['logtivity_register_site'])
@@ -295,7 +382,7 @@ class Logtivity_Admin
                     ]);
                 }
             } else {
-                wp_send_json_error('Invalid Request');
+                wp_send_json_error(__('Invalid Request', 'logtivity'));
             }
         } catch (Throwable $error) {
             wp_send_json_error($error->getMessage(), $error->getCode());

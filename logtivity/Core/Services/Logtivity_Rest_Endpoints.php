@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2025-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2025-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.

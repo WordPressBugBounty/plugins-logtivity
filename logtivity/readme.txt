@@ -3,8 +3,8 @@
 Contributors: logtivity, stevejburge
 Tags: activity log, user activity, audit log, event monitoring, logs
 Requires at least: 6.6
-Tested up to: 7.1
-Stable tag: 3.3.14
+Tested up to: 7.2
+Stable tag: 3.3.15
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -25,9 +25,9 @@ PublishPress Activity provides the best activity logs for WordPress agencies. Yo
 
 If you have customers on your clients' WordPress site, you’ll find PublishPress Activity to be invaluable. Because PublishPress Activity records all the important activity, you can see real customer journeys across the WordPress sites. This can be incredibly helpful for customer support: the activity log will show exactly what a user has done on your site.
 
-To get started, simply install the PublishPress Activity plugin and then connect your site to [PublishPress Activity](https://logtivity.io). You’ll immediately start to see the results.
+To get started, simply install the PublishPress Activity plugin and then connect your site to [PublishPress Activity](https://activity.publishpress.com). You’ll immediately start to see the results.
 
-[Click here to see more about activity logs](https://logtivity.io/features/event-tracking/).
+[Click here to see more about activity logs](https://activity.publishpress.com/features/event-tracking/).
 
 ### Instant Alerts for WordPress Sites  ###
 
@@ -39,7 +39,7 @@ If you have many sites, you can set up global alerts. For example, even if you h
 
 One PublishPress Activity customer chooses to receive an email every time a plugin or theme is updated. Another WordPress agency has a Slack alert for every time an administrator logs in.
 
-[Click here to see more about alerts](https://logtivity.io/features/instant-alerts/).
+[Click here to see more about alerts](https://activity.publishpress.com/features/instant-alerts/).
 
 ### Charts from Your Activity Logs
 
@@ -49,7 +49,7 @@ Displaying data in charts gives you a helpful and organized overview of your cli
 
 You can also customize the date range for charts. Your charts have advanced date ranges, so you can zoom in to view any time period.
 
-[Click here to see more about charts](https://logtivity.io/features/customisable-reporting-dashboard/).
+[Click here to see more about charts](https://activity.publishpress.com/features/customisable-reporting-dashboard/).
 
 ### Large Activity Log Exports ###
 
@@ -61,7 +61,7 @@ In the image next to this text, you can see over a dozen CSV files. Each of thes
 
 PublishPress Activity is the activity log solution for large WordPress sites!
 
-[Click here to see more about log exports](https://logtivity.io/features/large-exports/).
+[Click here to see more about log exports](https://activity.publishpress.com/features/large-exports/).
 
 ### View Activity Logs Inside WordPress ###
 
@@ -73,7 +73,7 @@ The image on this screen shows what you’ll see inside WordPress after installi
 
 All of the activity log data is visible and searchable in the WordPress admin area. And if you want more information on any specific log entry, you can click the “View” button next to each log.
 
-[Click here to see more about the WordPress integration](https://logtivity.io/features/easy-wordpress-integration/).
+[Click here to see more about the WordPress integration](https://activity.publishpress.com/features/easy-wordpress-integration/).
 
 ### PublishPress Activity has a White Label Mode for Agencies ###
 
@@ -83,7 +83,7 @@ Agencies and maintenance services often white label the services they use, and s
 
 There’s a “White Label Mode” in PublishPress Activity, so you can provide the smoothest experience possible for clients. You can remove all the references to PublishPress Activity from the WordPress admin area.
 
-[Click here to see more about the White Label mode](https://logtivity.io/features/white-label/).
+[Click here to see more about the White Label mode](https://activity.publishpress.com/features/white-label/).
 
 ### Join PublishPress Activity and Start Your Monitoring ###
 
@@ -138,13 +138,13 @@ Logtivity::log()
 	->send();
 `
 
-[Click here to see more about custom activity logs](https://logtivity.io/docs/custom-events/).
+[Click here to see more about custom activity logs](https://activity.publishpress.com/docs/custom-events/).
 
 = What user activities does PublishPress Activity record? =
 
 PublishPress Activity records all core WordPress actions. In addition to support for the WordPress core, PublishPress Activity records events for many plugins and themes.
 
-[Click here to see more about what PublishPress Activity records](https://logtivity.io/docs/what-logs/).
+[Click here to see more about what PublishPress Activity records](https://activity.publishpress.com/docs/what-logs/).
 
 = Does PublishPress Activity have activity logs for WordPress user logins? =
 
@@ -154,7 +154,7 @@ If PublishPress Activity is active on your site, you can go to the “Logs” sc
 
 You can also use the search option as a security log and look for nefarious patterns in the audit logs. For example, you can search by IP address to see if one person is using multiple logins. Or you can search by username to see if one account is being shared by different people.
 
-[Click here to see more about activity logs for user logins](https://logtivity.io/track-user-logins-wordpress/).
+[Click here to see more about activity logs for user logins](https://activity.publishpress.com/track-user-logins-wordpress/).
 
 = Is PublishPress Activity a GDPR-compliant activity log? =
 
@@ -170,7 +170,7 @@ Here's an overview of the key GDPR-compliant settings:
 * Store Username: Include the user's username in each logged action.
 * Store IP Address: Include the user's IP address in each logged action.
 
-[Click here for more about the GDPR and activity logs](https://logtivity.io/docs/personal-data/).
+[Click here for more about the GDPR and activity logs](https://activity.publishpress.com/docs/personal-data/).
 
 = Can I disable all activity logs and only store custom logs? =
 
@@ -185,7 +185,7 @@ add_action('wp_logtivity_instance', function($Logtivity_Logger) {
 
 });
 `
-[Click here for more about disabling activity logs](https://logtivity.io/docs/select-events/).
+[Click here for more about disabling activity logs](https://activity.publishpress.com/docs/select-events/).
 
 = Can I rename the activity logs? =
 
@@ -198,7 +198,7 @@ add_action('wp_logtivity_instance', function($Logtivity_Logger) {
     }
 });
 `
-[Click here for more about renaming activity logs](https://logtivity.io/docs/rename-events/).
+[Click here for more about renaming activity logs](https://activity.publishpress.com/docs/rename-events/).
 
 = Can I export the activity logs? =
 
@@ -210,7 +210,7 @@ Yes, PublishPress Activity makes it easy to export your user activity data into 
 * The PublishPress Activity dashboard will show you the following message: “Export scheduled”.
 * When the export file is ready, PublishPress Activity will send you an email with a download link to the CSV file.
 
-[Click here to see more about exporting activity logs](https://logtivity.io/docs/export-data/).
+[Click here to see more about exporting activity logs](https://activity.publishpress.com/docs/export-data/).
 
 = Can I send activity log notifications to Slack channels? =
 
@@ -225,7 +225,7 @@ Yes, You can use the PublishPress Activity dashboard to send alerts to your Slac
 * You will be redirected back to the PublishPress Activity dashboard.
 * Any alert for this PublishPress Activity team will now be sent to your Slack account.
 
-[Click here to see more about activity logs and Slack notifications](https://logtivity.io/docs/slack/).
+[Click here to see more about activity logs and Slack notifications](https://activity.publishpress.com/docs/slack/).
 
 = How does PublishPress Activity compare to other activity log plugins? =
 
@@ -249,6 +249,25 @@ PublishPress Activity is the official brand name. When writing about this activi
 * Publishpress activity, Publishpress Activity, Publish Press Activity (all incorrect)
 
 == Changelog ==
+
+= 3.3.15 - 09 Dec 2026 =
+  * Make the remaining admin text translatable, including the Register Site page, the connection status and the Settings link on the Plugins screen
+  * Keep the same logs page address in White Label Mode, and redirect the old address
+  * Use the custom plugin name as the menu label in White Label Mode, and hide the author, plugin site and View details links on the Plugins screen
+  * Add the user's role to the User Created, User Logged In and User Logged Out logs
+  * Log Role Changed, with the old and new roles, whenever a user's roles change: from the profile screen, the bulk action on the Users screen, the REST API, WP-CLI or another plugin. A role change is no longer part of User Updated, so an alert on User Updated that watches for role changes needs one on Role Changed as well
+  * Fix role changes and new users made through the REST API. A role change was logged as two User Updated logs that showed the old role removed and never the new one, and User Created had no role. User Created, User Updated and Role Changed are now sent once the whole request is saved, so they show the user's new role
+  * Fix User Updated listing every one of the user's meta keys as new when the save changed no meta
+  * Leave WooCommerce's last update time out of User Updated. WooCommerce sets it on every profile save, so a save that changed nothing else was logged
+  * Hide the values of user meta holding tokens and Jetpack API secrets
+  * Hide user meta that looks like a credential, salt or key, as settings already are, and hide sensitive values inside user meta arrays
+  * Give the debug log file a name that can't be guessed, since its .htaccess file protects it only on Apache
+  * Log a user's capabilities in full in User Updated, instead of shortening them
+  * Log this plugin's own activation, which was missing because its loggers aren't running while it is inactive
+  * Link the user in the log viewer to their profile
+  * Say which items were added, removed, changed or reordered in Menu Updated. Item changes made in the Customizer, through the REST API, or by deleting the page an item links to are now logged as well
+  * Link View Revision in a post update log to the revision the update saved, not the one before it, and count that revision in Revisions
+  * Fix running out of memory when a changed option, post or user meta, widget or theme setting holds an object that contains itself. Since 3.3.14 this could fail admin requests, such as Wordfence's AJAX requests, with a 502
 
 = 3.3.14 - 03 Dec 2026 =
   * Redesign the admin screens

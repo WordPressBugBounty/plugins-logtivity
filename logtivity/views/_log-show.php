@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -46,6 +46,11 @@
             $details[ucfirst(str_replace('_', ' ', $key))] = $value;
         }
         $details[__('IP', 'logtivity')] = $log->ip_address;
+
+        $profileUrl = logtivity_user_profile_url($log->action_user_id);
+        $links      = $profileUrl
+            ? [__('User ID', 'logtivity') => $profileUrl, __('Username', 'logtivity') => $profileUrl]
+            : [];
         foreach ($details as $label => $value) :
             if ($value === null || $value === '') {
                 continue;
@@ -59,6 +64,9 @@
                         <pre><?php
                             echo esc_html(wp_json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
                         ?></pre>
+
+                    <?php elseif (isset($links[$label]) && is_scalar($value)) : ?>
+                        <a href="<?php echo esc_url($links[$label]); ?>"><?php echo esc_html((string)$value); ?></a>
 
                     <?php elseif (is_string($value) && preg_match('#^https?://#', $value)) : ?>
                         <a target="_blank" rel="noopener noreferrer" href="<?php echo esc_url($value); ?>">

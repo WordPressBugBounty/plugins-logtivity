@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -321,12 +321,12 @@ class Logtivity_Api
         } elseif (isset($response['body']['error'])) {
             $message = $response['body']['error'];
         } else {
-            $message = $response['error'] ?? $response['message'] ?? 'Unknown error';
+            $message = $response['error'] ?? $response['message'] ?? __('Unknown error', 'logtivity');
         }
 
         return [
             'code'    => (int)$code,
-            'message' => is_scalar($message) ? sanitize_text_field((string)$message) : 'Unknown error',
+            'message' => is_scalar($message) ? sanitize_text_field((string)$message) : __('Unknown error', 'logtivity'),
         ];
     }
 
@@ -341,7 +341,7 @@ class Logtivity_Api
         $message = $lastError['message'] ?? null;
 
         if (($code == false || $message == false) && $this->getApiKey()) {
-            $message = 'Not connected. Please check API Key';
+            $message = __('Not connected. Please check API Key', 'logtivity');
         }
 
         return new Exception((string)$message, $code);
@@ -379,27 +379,32 @@ class Logtivity_Api
 
         switch ($status) {
             case 'success':
-                $message = 'Connected';
+                $message = __('Connected', 'logtivity');
                 break;
 
             case 'paused':
             case 'fail':
                 $error   = $this->getLastError();
                 $message = $error
-                    ? sprintf('Disconnected (%s - %s)', $error->getCode(), $error->getMessage())
+                    ? sprintf(
+                        /* translators: 1: error code, 2: error message. */
+                        __('Disconnected (%1$s - %2$s)', 'logtivity'),
+                        $error->getCode(),
+                        $error->getMessage()
+                    )
                     : null;
                 break;
 
             case 'staging':
-                $message = 'Connection disabled. Site url has changed.';
+                $message = __('Connection disabled. Site url has changed.', 'logtivity');
                 break;
 
             default:
-                $message = $this->getApiKey() ? null : 'API Key has not been set';
+                $message = $this->getApiKey() ? null : __('API Key has not been set', 'logtivity');
                 break;
         }
 
-        return $message ?: 'Unknown Status';
+        return $message ?: __('Unknown Status', 'logtivity');
     }
 
     /**

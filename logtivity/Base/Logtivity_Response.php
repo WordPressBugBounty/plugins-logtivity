@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @copyright 2025-2026 Logtivity. All rights reserved
- * @contact   logtivity.io, hello@logtivity.io
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2025-2026 PublishPress. All rights reserved
  *
  * This file is part of PublishPress Activity
  */
@@ -136,7 +136,7 @@ class Logtivity_Response
                 $this->error = $this->body['error'] ?? null;
             } else {
                 $this->error   = $this->message;
-                $this->message = (($this->body['message'] ?? $this->message) ?: 'Unknown error');
+                $this->message = (($this->body['message'] ?? $this->message) ?: __('Unknown error', 'logtivity'));
             }
         }
     }

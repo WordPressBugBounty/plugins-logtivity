@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -23,6 +23,9 @@
  */
 
 if (function_exists('logtivity_dd') == false) {
+    // Levels of arrays and objects logtivity_normalize_value() walks into
+    define('LOGTIVITY_NORMALIZE_MAX_DEPTH', 32);
+
     /**
      *
      * Dump and Die variable or whatever
@@ -281,6 +284,12 @@ if (function_exists('logtivity_dd') == false) {
      * read from memory matches the same number read back from the database.
      * Null and booleans are kept as they are.
      *
+     * Values can hold themselves: unserialize() rebuilds an object that points
+     * back to its parent, and an array can hold a reference to itself. An
+     * object met again inside itself becomes '[Circular Reference]', and
+     * anything nested deeper than LOGTIVITY_NORMALIZE_MAX_DEPTH levels becomes
+     * '[Nested Too Deeply]', so the walk always ends.
+     *
      * @param mixed $value
      * @param bool  $unserialize
      *
@@ -292,20 +301,47 @@ if (function_exists('logtivity_dd') == false) {
             $value = maybe_unserialize($value);
         }
 
+        return logtivity_normalize_nested($value, 0, []);
+    }
+
+    /**
+     * The recursive part of logtivity_normalize_value()
+     *
+     * @param mixed  $value
+     * @param int    $depth     Levels above this value
+     * @param bool[] $ancestors The objects this value is inside, keyed by spl_object_id()
+     *
+     * @return mixed
+     */
+    function logtivity_normalize_nested($value, int $depth, array $ancestors)
+    {
         if (is_object($value)) {
-            $value = get_object_vars($value);
+            $id = spl_object_id($value);
+            if (isset($ancestors[$id])) {
+                return '[Circular Reference]';
+            }
+
+            $ancestors[$id] = true;
+            $value          = get_object_vars($value);
         }
 
         if (is_array($value)) {
+            if ($depth >= LOGTIVITY_NORMALIZE_MAX_DEPTH) {
+                return '[Nested Too Deeply]';
+            }
+
+            // A new array, because writing to an element that is a reference
+            // would change the caller's value
+            $normalized = [];
             foreach ($value as $key => $item) {
-                $value[$key] = logtivity_normalize_value($item, false);
+                $normalized[$key] = logtivity_normalize_nested($item, $depth + 1, $ancestors);
             }
 
-            if (logtivity_is_list($value) == false) {
-                ksort($value, SORT_STRING);
+            if (logtivity_is_list($normalized) == false) {
+                ksort($normalized, SORT_STRING);
             }
 
-            return $value;
+            return $normalized;
         }
 
         if (is_int($value) || is_float($value)) {

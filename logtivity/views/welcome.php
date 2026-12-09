@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -88,7 +88,7 @@ $adminOptions = new Logtivity_Options(); ?>
                         </div>
                         <a
                             class="lgtvy-button"
-                            href="https://logtivity.io/docs/connect-your-site-to-logtivity/"
+                            href="https://activity.publishpress.com/docs/connect-your-site-to-logtivity/"
                             target="_blank"
                             rel="noopener noreferrer">
                             <?php esc_html_e('Read the "Add Site" instructions', 'logtivity'); ?>

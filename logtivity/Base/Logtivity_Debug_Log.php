@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -27,11 +27,18 @@
  * response data) to a protected file in the uploads directory when debug mode is
  * enabled. This is separate from, and does not affect, the connection status kept
  * in the `logtivity_state` option.
+ *
+ * The .htaccess file only protects the log on Apache, so the file name also
+ * holds a hash of the site's salts, which can't be guessed from outside.
  */
 class Logtivity_Debug_Log
 {
     public const DIRECTORY_NAME = 'logtivity-logs';
 
+    /**
+     * The name the log is downloaded as, and the name it had before it was
+     * given a name that can't be guessed
+     */
     public const FILE_NAME = 'debug.log';
 
     public const MAX_BYTES = 5 * MB_IN_BYTES;
@@ -198,7 +205,18 @@ class Logtivity_Debug_Log
      */
     protected function filePath(): string
     {
-        return $this->directoryPath() . '/' . static::FILE_NAME;
+        return $this->directoryPath() . '/' . $this->fileName();
+    }
+
+    /**
+     * The log file's name, which holds a hash of the site's salts so that it
+     * can't be guessed by anyone who can't read wp-config.php
+     *
+     * @return string
+     */
+    public function fileName(): string
+    {
+        return 'debug-' . wp_hash('logtivity-debug-log') . '.log';
     }
 
     /**
@@ -253,6 +271,30 @@ class Logtivity_Debug_Log
 
         $this->filesystem = $wp_filesystem ?: null;
 
+        if ($this->filesystem) {
+            $this->moveLegacyFile();
+        }
+
         return (bool)$this->filesystem;
+    }
+
+    /**
+     * Move a log written under the old name, which anyone could guess, to the
+     * new name
+     *
+     * @return void
+     */
+    protected function moveLegacyFile(): void
+    {
+        $legacyPath = $this->directoryPath() . '/' . static::FILE_NAME;
+        if ($this->filesystem->exists($legacyPath) == false) {
+            return;
+        }
+
+        if ($this->filesystem->exists($this->filePath())) {
+            $this->filesystem->delete($legacyPath);
+        } else {
+            $this->filesystem->move($legacyPath, $this->filePath());
+        }
     }
 }

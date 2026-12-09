@@ -2,10 +2,10 @@
 
 /**
  * Plugin Name:       PublishPress Activity
- * Plugin URI:        https://logtivity.io
+ * Plugin URI:        https://publishpress.com
  * Description:       Record activity logs across all your WordPress sites.
  * Author:            PublishPress
- * Version:           3.3.14
+ * Version:           3.3.15
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       logtivity
@@ -15,8 +15,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -39,7 +39,15 @@
 // phpcs:disable PSR1.Classes.ClassDeclaration.MissingNamespace
 
 if (!defined('LOGTIVITY_VERSION')) {
-    define('LOGTIVITY_VERSION', '3.3.14');
+    define('LOGTIVITY_VERSION', '3.3.15');
+}
+
+// Libraries the plugin ships with, from lib/composer.json
+if (!defined('LOGTIVITY_LIB_VENDOR_PATH')) {
+    define('LOGTIVITY_LIB_VENDOR_PATH', __DIR__ . '/lib/vendor');
+}
+if (is_readable(LOGTIVITY_LIB_VENDOR_PATH . '/autoload.php')) {
+    require_once LOGTIVITY_LIB_VENDOR_PATH . '/autoload.php';
 }
 
 class Logtivity
@@ -325,36 +333,51 @@ class Logtivity
                     // After the check-in, so a White Label Mode name from the server applies
                     $appName = esc_html($logtivityOptions->appName());
 
+                    $createdTimestamp = $created ? strtotime($created) : false;
+
                     if ($isNew) {
                         $response->message = sprintf(
-                            'This site has been created on <a href="%s" target="_blank">%s</a>'
-                            . ' for team \'%s\'. Logging is now enabled.',
+                            /* translators: 1: app URL, 2: app name, 3: team name. */
+                            __(
+                                'This site has been created on <a href="%1$s" target="_blank">%2$s</a>'
+                                . ' for team \'%3$s\'. Logging is now enabled.',
+                                'logtivity'
+                            ),
                             logtivity_get_app_url(),
                             $appName,
                             $teamName
                         );
-                    } else {
-                        if ($created) {
-                            $createdTimestamp = strtotime($created);
-                            $creationText     = sprintf(
-                                'It was created on %s at %s ',
-                                wp_date(get_option('date_format'), $createdTimestamp),
-                                wp_date(get_option('time_format'), $createdTimestamp)
-                            );
-                        }
+                    } elseif ($createdTimestamp) {
                         $response->message = sprintf(
-                            'This site was found on <a href="%s" target="_blank">%s</a>.'
-                            . ' %sfor the team \'%s\'. Logging is now enabled.',
+                            /* translators: 1: app URL, 2: app name, 3: date, 4: time, 5: team name. */
+                            __(
+                                'This site was found on <a href="%1$s" target="_blank">%2$s</a>.'
+                                . ' It was created on %3$s at %4$s for the team \'%5$s\'. Logging is now enabled.',
+                                'logtivity'
+                            ),
                             logtivity_get_app_url(),
                             $appName,
-                            $creationText ?? '',
+                            wp_date(get_option('date_format'), $createdTimestamp),
+                            wp_date(get_option('time_format'), $createdTimestamp),
+                            $teamName
+                        );
+                    } else {
+                        $response->message = sprintf(
+                            /* translators: 1: app URL, 2: app name, 3: team name. */
+                            __(
+                                'This site was found on <a href="%1$s" target="_blank">%2$s</a>'
+                                . ' for the team \'%3$s\'. Logging is now enabled.',
+                                'logtivity'
+                            ),
+                            logtivity_get_app_url(),
+                            $appName,
                             $teamName
                         );
                     }
                 }
             }
         } else {
-            $response = new WP_Error('logtivity_missing_data', 'Team API Key is required.');
+            $response = new WP_Error('logtivity_missing_data', __('Team API Key is required.', 'logtivity'));
         }
 
         return $response;
@@ -422,26 +445,62 @@ class Logtivity
 
         return array_merge(
             [
-                sprintf('<a href="%s">Settings</a>', admin_url('admin.php?page=logtivity-settings')),
+                sprintf(
+                    '<a href="%s">%s</a>',
+                    esc_url(admin_url('admin.php?page=logtivity-settings')),
+                    esc_html__('Settings', 'logtivity')
+                ),
             ],
             $links
         );
     }
 
     /**
+     * @param bool $networkWide
+     *
      * @return void
      */
-    public function activated(): void
+    public function activated($networkWide = false): void
     {
         add_option('logtivity_activate', true, '', 'no');
 
         $this->checkCapabilities();
+        $this->logActivated((bool)$networkWide);
 
         if (apply_filters('logtivity_hide_settings_page', false)) {
             return;
         }
 
         set_transient('logtivity-welcome-notice', true, 5);
+    }
+
+    /**
+     * While this plugin was inactive its loggers weren't loaded, so the plugin
+     * logger can't see its activation. Report it here, as the plugin logger would.
+     *
+     * @param bool $networkWide
+     *
+     * @return void
+     */
+    protected function logActivated(bool $networkWide): void
+    {
+        if ($this->defaultLoggingDisabled()) {
+            return;
+        }
+
+        if (function_exists('get_plugin_data') == false) {
+            require_once ABSPATH . 'wp-admin/includes/plugin.php';
+        }
+
+        $plugin = get_plugin_data(__FILE__, false, false);
+
+        Logtivity::log('Plugin Activated')
+            ->setContext(plugin_basename(__FILE__))
+            ->addMeta('Name', $plugin['Name'] ?: 'Not Set')
+            ->addMeta('Version', $plugin['Version'] ?: $this->version)
+            ->addMeta('Network Wide', $networkWide ? 'Yes' : 'No')
+            ->addInventory()
+            ->send();
     }
 
     /**
@@ -458,8 +517,7 @@ class Logtivity
 
             // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- activate-multi is a core activation redirect flag.
             if (!isset($_GET['activate-multi'])) {
-                $page = (new Logtivity_Options())->isWhiteLabelMode() ? 'lgtvy-logs' : 'logtivity';
-                wp_safe_redirect(admin_url('admin.php?page=' . $page));
+                wp_safe_redirect(admin_url('admin.php?page=' . Logtivity_Admin::LOGS_PAGE));
                 exit;
             }
         }

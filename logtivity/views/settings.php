@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -317,7 +317,7 @@ echo logtivity_view('_admin-header');
                 ),
                 __(
                     'Records a history of request and response data for API calls to a debug ' .
-                    'log file (wp-content/uploads/logtivity-logs/debug.log), viewable below. ' .
+                    'log file in wp-content/uploads/logtivity-logs/, viewable below. ' .
                     'Response details are only captured for calls that already wait for a ' .
                     'response (periodic settings check-ins, roughly every 10 minutes); other ' .
                     'calls log the outgoing request only. Enabling this does not affect ' .

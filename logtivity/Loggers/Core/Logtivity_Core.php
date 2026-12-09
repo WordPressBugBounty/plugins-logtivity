@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -177,6 +177,21 @@ class Logtivity_Core extends Logtivity_Abstract_Logger
     protected bool $widgetPreview = false;
 
     /**
+     * Each menu's name and items before this request changed them, by menu ID
+     *
+     * @var array[]
+     */
+    protected array $menuSnapshots = [];
+
+    /**
+     * Menus saved in this request, by ID. They are logged even when nothing in
+     * them changed, as a save of the menu itself always was.
+     *
+     * @var bool[]
+     */
+    protected array $savedMenus = [];
+
+    /**
      * @inheritDoc
      */
     protected function registerHooks(): void
@@ -191,6 +206,11 @@ class Logtivity_Core extends Logtivity_Abstract_Logger
         add_action('wp_create_nav_menu', [$this, 'menuCreated'], 10, 2);
         add_action('wp_update_nav_menu', [$this, 'menuUpdated'], 10, 2);
         add_action('delete_nav_menu', [$this, 'menuDeleted'], 10, 3);
+        add_action('edit_terms', [$this, 'menuRenaming'], 10, 2);
+        add_filter('rest_pre_insert_nav_menu_item', [$this, 'restMenuItemSaving'], 10, 2);
+        add_action('before_delete_post', [$this, 'menuItemDeleting'], 10, 2);
+        add_action('customize_save', [$this, 'customizerMenusSaving'], 1, 0);
+        add_action('shutdown', [$this, 'sendMenusUpdated']);
         add_filter('pre_set_theme_mod_nav_menu_locations', [$this, 'menuLocationsUpdated'], 10, 2);
 
         // Settings pages and individual options
@@ -278,8 +298,10 @@ class Logtivity_Core extends Logtivity_Abstract_Logger
     }
 
     /**
-     * Menu item saves fire this with no menu data, after the save of the menu
-     * itself has already been logged, so those are skipped.
+     * Saving a menu fires this twice on the Menus screen: with the menu's data
+     * before its items are saved, then with none once they are. The items are
+     * recorded at the first, and compared with what was saved at the second.
+     * Where the second never comes, the menu is logged at shutdown.
      *
      * @param int    $menuId
      * @param ?array $menuData
@@ -288,14 +310,256 @@ class Logtivity_Core extends Logtivity_Abstract_Logger
      */
     public function menuUpdated($menuId, $menuData = null): void
     {
-        $menuName = $menuData['menu-name'] ?? null;
+        $menuId = (int)$menuId;
 
-        if ($menuName) {
+        if (isset($menuData['menu-name'])) {
+            $this->snapshotMenu($menuId);
+            $this->savedMenus[$menuId] = true;
+        } elseif (isset($this->menuSnapshots[$menuId])) {
+            $this->sendMenuUpdated($menuId);
+        }
+    }
+
+    /**
+     * Fires before a menu's name is saved, so the old name is recorded
+     *
+     * @param int    $termId
+     * @param string $taxonomy
+     *
+     * @return void
+     */
+    public function menuRenaming($termId, $taxonomy = ''): void
+    {
+        if ($taxonomy === 'nav_menu') {
+            $this->snapshotMenu((int)$termId);
+        }
+    }
+
+    /**
+     * The REST API saves one menu item at a time, without a menu save
+     *
+     * @param object          $preparedItem
+     * @param WP_REST_Request $request
+     *
+     * @return object
+     */
+    public function restMenuItemSaving($preparedItem, $request)
+    {
+        $menuIds = [];
+        if ($request instanceof WP_REST_Request) {
+            $menuIds[] = (int)$request->get_param('menus');
+
+            if ($request->get_param('id')) {
+                $menuIds = array_merge($menuIds, $this->getItemMenuIds((int)$request->get_param('id')));
+            }
+        }
+
+        foreach (array_filter($menuIds) as $menuId) {
+            $this->snapshotMenu((int)$menuId);
+        }
+
+        return $preparedItem;
+    }
+
+    /**
+     * A menu item is deleted from the Menus screen, the Customizer or the REST
+     * API, or along with the post or page it links to
+     *
+     * @param int     $postId
+     * @param WP_Post $post
+     *
+     * @return void
+     */
+    public function menuItemDeleting($postId, $post = null): void
+    {
+        if (($post->post_type ?? get_post_type($postId)) === 'nav_menu_item') {
+            foreach ($this->getItemMenuIds((int)$postId) as $menuId) {
+                $this->snapshotMenu($menuId);
+            }
+        }
+    }
+
+    /**
+     * @param int $itemId
+     *
+     * @return int[]
+     */
+    protected function getItemMenuIds(int $itemId): array
+    {
+        $menuIds = wp_get_object_terms($itemId, 'nav_menu', ['fields' => 'ids']);
+
+        return is_array($menuIds) ? array_map('intval', $menuIds) : [];
+    }
+
+    /**
+     * The Customizer saves menus and their items as separate settings, in no
+     * set order, so every menu is recorded before any of them is saved
+     *
+     * @return void
+     */
+    public function customizerMenusSaving(): void
+    {
+        foreach (wp_get_nav_menus() as $menu) {
+            $this->snapshotMenu((int)$menu->term_id);
+        }
+    }
+
+    /**
+     * @return void
+     */
+    public function sendMenusUpdated(): void
+    {
+        foreach (array_keys($this->menuSnapshots + $this->savedMenus) as $menuId) {
+            $this->sendMenuUpdated($menuId);
+        }
+    }
+
+    /**
+     * @param int $menuId
+     *
+     * @return void
+     */
+    protected function sendMenuUpdated(int $menuId): void
+    {
+        $saved  = $this->savedMenus[$menuId] ?? false;
+        $before = $this->menuSnapshots[$menuId] ?? null;
+
+        unset($this->savedMenus[$menuId], $this->menuSnapshots[$menuId]);
+
+        $after = $this->getMenuState($menuId);
+        if ($after === null) {
+            // Deleted, and Menu Deleted says so
+            return;
+        }
+
+        $changes = $before ? $this->getMenuChanges($before, $after) : [];
+
+        if ($saved || $changes) {
             Logtivity::log('Menu Updated')
-                ->setContext($menuName)
+                ->setContext($after['name'])
                 ->addMeta('Menu ID', $menuId)
+                ->addMetaIf($changes['added'] ?? null, 'Items Added', implode(', ', $changes['added'] ?? []))
+                ->addMetaIf($changes['removed'] ?? null, 'Items Removed', implode(', ', $changes['removed'] ?? []))
+                ->addMetaIf($changes['reordered'] ?? null, 'Items Reordered', 'Yes')
+                ->addChanges($changes['changed'] ?? [])
                 ->send();
         }
+    }
+
+    /**
+     * Keeps the first state seen in this request, from before anything changed
+     *
+     * @param int $menuId
+     *
+     * @return void
+     */
+    protected function snapshotMenu(int $menuId): void
+    {
+        if ($menuId > 0 && isset($this->menuSnapshots[$menuId]) == false) {
+            $state = $this->getMenuState($menuId);
+
+            if ($state) {
+                $this->menuSnapshots[$menuId] = $state;
+            }
+        }
+    }
+
+    /**
+     * @param int $menuId
+     *
+     * @return ?array The menu's name and its published items, by item ID, in menu order
+     */
+    protected function getMenuState(int $menuId): ?array
+    {
+        $menu = wp_get_nav_menu_object($menuId);
+        if ($menu == false) {
+            return null;
+        }
+
+        $items = [];
+        foreach ((array)wp_get_nav_menu_items($menu->term_id) as $item) {
+            $items[(int)$item->ID] = [
+                'title'  => (string)$item->title,
+                'url'    => (string)$item->url,
+                'parent' => (int)$item->menu_item_parent,
+                'order'  => (int)$item->menu_order,
+            ];
+        }
+
+        uasort($items, function (array $a, array $b): int {
+            return $a['order'] <=> $b['order'];
+        });
+
+        return [
+            'name'  => $menu->name,
+            'items' => $items,
+        ];
+    }
+
+    /**
+     * @param array $before
+     * @param array $after
+     *
+     * @return array Item titles added and removed, whether the remaining items
+     *               were reordered, and changes in the form logtivity_diff() returns
+     */
+    protected function getMenuChanges(array $before, array $after): array
+    {
+        $oldItems = $before['items'];
+        $newItems = $after['items'];
+
+        $kept      = array_intersect_key($oldItems, $newItems);
+        $oldFields = [];
+        $newFields = [];
+        foreach (array_keys($kept) as $itemId) {
+            $label = $this->getMenuItemLabel($itemId, $oldItems, $oldFields);
+
+            $oldFields[$label] = $this->getMenuItemFields($oldItems[$itemId], $oldItems);
+            $newFields[$label] = $this->getMenuItemFields($newItems[$itemId], $newItems);
+        }
+
+        $changed = logtivity_diff(['Name' => $before['name']], ['Name' => $after['name']])
+            + logtivity_diff($oldFields, $newFields);
+
+        $changes = [
+            'added'     => array_column(array_diff_key($newItems, $oldItems), 'title'),
+            'removed'   => array_column(array_diff_key($oldItems, $newItems), 'title'),
+            'reordered' => array_keys($kept) !== array_keys(array_intersect_key($newItems, $oldItems)),
+            'changed'   => $changed,
+        ];
+
+        return array_filter($changes);
+    }
+
+    /**
+     * @param int   $itemId
+     * @param array $items
+     * @param array $labelsUsed
+     *
+     * @return string Unique among the labels used so far
+     */
+    protected function getMenuItemLabel(int $itemId, array $items, array $labelsUsed): string
+    {
+        $label = 'Item ' . ($items[$itemId]['title'] !== '' ? $items[$itemId]['title'] : '#' . $itemId);
+
+        return isset($labelsUsed[$label]) ? $label . ' (#' . $itemId . ')' : $label;
+    }
+
+    /**
+     * @param array $item
+     * @param array $items The menu's items, to name the parent
+     *
+     * @return string[]
+     */
+    protected function getMenuItemFields(array $item, array $items): array
+    {
+        $parent = $item['parent'];
+
+        return [
+            'Title'  => $item['title'],
+            'URL'    => $item['url'],
+            'Parent' => $parent ? ($items[$parent]['title'] ?? '#' . $parent) : '',
+        ];
     }
 
     /**
@@ -307,6 +571,9 @@ class Logtivity_Core extends Logtivity_Abstract_Logger
      */
     public function menuDeleted($termId, $ttId, $deletedTerm): void
     {
+        // Its items were deleted first, which isn't an update
+        unset($this->menuSnapshots[(int)$termId], $this->savedMenus[(int)$termId]);
+
         Logtivity::log('Menu Deleted')
             ->setContext($deletedTerm instanceof WP_Term ? $deletedTerm->name : null)
             ->addMeta('Menu ID', $termId)

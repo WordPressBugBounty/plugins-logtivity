@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -23,7 +23,7 @@
  */
 
 $adminOptions = new Logtivity_Options();
-$logsPage = $adminOptions->isWhiteLabelMode() ? 'lgtvy-logs' : 'logtivity';
+$logsPage = Logtivity_Admin::LOGS_PAGE;
 $tabs = [];
 if (!apply_filters('logtivity_hide_from_menu', false) && current_user_can(Logtivity::ACCESS_LOGS)) {
     $tabs[$logsPage] = __('Logs', 'logtivity');
@@ -76,7 +76,7 @@ $logoPage = array_key_first($tabs);
                     <?php esc_html_e('PublishPress Activity Dashboard', 'logtivity'); ?>
                     <?php logtivity_icon('arrow-up-right'); ?>
                 </a>
-                <a href="https://logtivity.io/docs/" target="_blank" rel="noopener noreferrer">
+                <a href="https://activity.publishpress.com/docs/" target="_blank" rel="noopener noreferrer">
                     <?php esc_html_e('Documentation', 'logtivity'); ?>
                     <?php logtivity_icon('arrow-up-right'); ?>
                 </a>

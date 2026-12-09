@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -222,17 +222,20 @@ class Logtivity_Logger extends Logtivity_Api
      * instead of addMetaChanges() when the caller already has the diff, e.g.
      * because it decides whether to log based on whether anything changed.
      *
-     * @param array[] $changes
+     * @param array[]  $changes
+     * @param string[] $fullKeys Keys whose values are never shortened
      *
      * @return $this
      */
-    public function addChanges(array $changes): self
+    public function addChanges(array $changes, array $fullKeys = []): self
     {
         foreach ($changes as $key => $change) {
             // Already formatted, so bypass addMeta()'s value conversion
             $this->meta[] = [
                 'key'   => logtivity_logger_label((string)$key),
-                'value' => logtivity_format_change($change),
+                'value' => in_array((string)$key, $fullKeys, true)
+                    ? logtivity_format_change($change, PHP_INT_MAX)
+                    : logtivity_format_change($change),
             ];
         }
 

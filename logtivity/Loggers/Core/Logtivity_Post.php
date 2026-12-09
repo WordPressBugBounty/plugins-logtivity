@@ -2,8 +2,8 @@
 
 /**
  * @package   Logtivity
- * @contact   logtivity.io, hello@logtivity.io
- * @copyright 2024-2026 Logtivity. All rights reserved
+ * @author    PublishPress <help@publishpress.com>
+ * @copyright 2024-2026 PublishPress. All rights reserved
  * @license   https://www.gnu.org/licenses/gpl.html GNU/GPL
  *
  * This file is part of PublishPress Activity.
@@ -37,6 +37,13 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
      * @var array[]
      */
     protected array $meta = [];
+
+    /**
+     * Updates found on save_post, waiting to be sent on wp_after_insert_post
+     *
+     * @var array[]
+     */
+    protected array $updatedPosts = [];
 
     /**
      * @var string[]
@@ -125,6 +132,9 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
         // Core post changes
         add_action('pre_post_update', [$this, 'saveOriginalData'], 10, 2);
         add_action('save_post', [$this, 'save_post'], 10, 3);
+        // After wp_save_post_revision_on_insert (priority 9) saves the revision
+        add_action('wp_after_insert_post', [$this, 'sendPostUpdated'], 10, 1);
+        add_action('shutdown', [$this, 'sendPostsUpdated']);
         add_action('before_delete_post', [$this, 'before_delete_post'], 10, 2);
         add_action('after_delete_post', [$this, 'after_delete_post'], 10, 2);
 
@@ -287,22 +297,62 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
             $metaChanges = logtivity_diff($oldMeta, $meta);
 
             if ($contentChanged || $dataChanges || $metaChanges) {
-                $revisions = wp_get_post_revisions($postId);
-
-                Logtivity::log($this->getPostAction($data, $oldData))
-                    ->setContext($post->post_title)
-                    ->setPostType($post->post_type)
-                    ->setPostId($postId)
-                    ->addMeta('Status', $post->post_status)
-                    ->addMeta('Revisions', count($revisions), false)
-                    ->addMeta('View Revision', $this->getRevisionLink($revisions))
-                    ->addMetaIf($contentChanged, 'Content Changed', 'Yes')
-                    ->addChanges($dataChanges)
-                    ->addChanges($metaChanges)
-                    ->send();
+                $this->updatedPosts[$postId] = [
+                    'post'           => $post,
+                    'action'         => $this->getPostAction($data, $oldData),
+                    'contentChanged' => $contentChanged,
+                    'dataChanges'    => $dataChanges,
+                    'metaChanges'    => $metaChanges,
+                ];
 
                 $this->setRecentlyLogged($postId, 'post');
             }
+        }
+    }
+
+    /**
+     * Since WordPress 6.4 the revision of an update is saved on
+     * wp_after_insert_post, after save_post, so the update is sent from here
+     * to link to that revision rather than the one before it.
+     *
+     * @param int $postId
+     *
+     * @return void
+     */
+    public function sendPostUpdated($postId): void
+    {
+        $update = $this->updatedPosts[$postId] ?? null;
+
+        if ($update) {
+            unset($this->updatedPosts[$postId]);
+
+            $post      = $update['post'];
+            $revisions = wp_get_post_revisions($postId);
+
+            Logtivity::log($update['action'])
+                ->setContext($post->post_title)
+                ->setPostType($post->post_type)
+                ->setPostId($postId)
+                ->addMeta('Status', $post->post_status)
+                ->addMeta('Revisions', count($revisions), false)
+                ->addMeta('View Revision', $this->getRevisionLink($revisions))
+                ->addMetaIf($update['contentChanged'], 'Content Changed', 'Yes')
+                ->addChanges($update['dataChanges'])
+                ->addChanges($update['metaChanges'])
+                ->send();
+        }
+    }
+
+    /**
+     * Updates whose wp_after_insert_post never came, as when wp_insert_post()
+     * is called with $fire_after_hooks false and the caller does not fire it
+     *
+     * @return void
+     */
+    public function sendPostsUpdated(): void
+    {
+        foreach (array_keys($this->updatedPosts) as $postId) {
+            $this->sendPostUpdated($postId);
         }
     }
 
@@ -494,12 +544,14 @@ class Logtivity_Post extends Logtivity_Abstract_Logger
      */
     protected function getRevisionLink(array $revisions): ?string
     {
-        reset($revisions);
+        // Newest first. An autosave is not a saved version of the post.
+        foreach ($revisions as $id => $revision) {
+            if (wp_is_post_autosave($revision) === false) {
+                return add_query_arg('revision', $id, admin_url('revision.php'));
+            }
+        }
 
-        $id = key($revisions);
-        return $id
-            ? add_query_arg('revision', $id, admin_url('revision.php'))
-            : null;
+        return null;
     }
 
     /**
